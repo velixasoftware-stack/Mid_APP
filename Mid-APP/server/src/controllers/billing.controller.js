@@ -742,9 +742,9 @@ async function listPayorTestPrices(req, res) {
 }
 
 // GET /api/billing-settings  (current client's own cancellation/refund + post-discount toggles)
-async function getBillingSettings(req, res) {
-  const client = await Client.findByPk(req.user.clientId);
-  return res.json({
+/** The lab's billing/order settings as the Orders > Settings screen shows them. */
+async function billingSettingsJson(client) {
+  return {
     allowBillCancellationRefund: client.allowBillCancellationRefund,
     refundAllowedDays: client.refundAllowedDays,
     allowPostBillingDiscount: client.allowPostBillingDiscount,
@@ -753,7 +753,12 @@ async function getBillingSettings(req, res) {
     requireBarcodeReceive: client.requireBarcodeReceive,
     // Tests routed to processing locations make the Barcode Received step mandatory.
     barcodeReceiveActive: await barcodeReceiveRequired(client.id),
-  });
+  };
+}
+
+async function getBillingSettings(req, res) {
+  const client = await Client.findByPk(req.user.clientId);
+  return res.json(await billingSettingsJson(client));
 }
 
 // PUT /api/billing-settings  (Admin/Manager self-service - no Chief Admin needed)
@@ -801,13 +806,8 @@ async function updateBillingSettings(req, res) {
   }
 
   await client.update(updates);
-  return res.json({
-    allowBillCancellationRefund: client.allowBillCancellationRefund,
-    refundAllowedDays: client.refundAllowedDays,
-    allowPostBillingDiscount: client.allowPostBillingDiscount,
-    postDiscountAllowedDays: client.postDiscountAllowedDays,
-    defaultGstPercent: client.defaultGstPercent,
-  });
+  // The full settings, so the screen shows every toggle's new state (incl. Barcode Received).
+  return res.json(await billingSettingsJson(client));
 }
 
 // POST /api/billing/bills/:billId/share  Body: { channel: 'whatsapp' | 'email', to? }

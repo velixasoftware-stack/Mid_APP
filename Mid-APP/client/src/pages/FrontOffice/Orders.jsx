@@ -101,6 +101,7 @@ export default function Orders() {
       const { data } = await api.put('/billing-settings', { [key]: !settings[key] });
       setSettings(data);
       setSettingsMessage(`${label} is now ${data[key] ? 'enabled' : 'disabled'}.`);
+      window.dispatchEvent(new Event('vl-settings-changed')); // the menu shows/hides Barcode Received
     } catch (err) {
       setSettingsMessage(err.response?.data?.message || 'Failed to update setting');
     } finally {
@@ -313,6 +314,11 @@ export default function Orders() {
                         ? 'On: Collection → Barcode Received → Result entry → Verify → Release.'
                         : 'Off: Collection → Result entry → Verify → Release.'}
                     </div>
+                    {!settings.requireBarcodeReceive && settings.barcodeReceiveActive && (
+                      <div style={{ fontSize: 12, color: '#92400e', marginTop: 2 }}>
+                        Still on for now: tests are routed to processing locations (Admin → Test Processing Locations).
+                      </div>
+                    )}
                   </div>
                   <button type="button" onClick={() => toggleSetting('requireBarcodeReceive', 'Barcode Received step')} disabled={settingsSaving}>
                     {settingsSaving ? 'Saving…' : settings.requireBarcodeReceive ? 'Disable' : 'Enable'}

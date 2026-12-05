@@ -307,7 +307,12 @@ export function AppLayout() {
     api.get('/role-screens/effective').then((r) => setRoleScreens(r.data)).catch(() => {});
     // Re-read this user's own screens: a role may have changed since login.
     api.get('/role-screens/mine').then((r) => setMyScreens(r.data)).catch(() => {});
-    api.get('/billing-settings').then((r) => setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => {});
+    const loadReceive = () => api.get('/billing-settings')
+      .then((r) => setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => {});
+    loadReceive();
+    // Orders > Settings turned the Barcode Received step on/off: update the menu now.
+    window.addEventListener('vl-settings-changed', loadReceive);
+    return () => window.removeEventListener('vl-settings-changed', loadReceive);
   }, []);
 
   return (
