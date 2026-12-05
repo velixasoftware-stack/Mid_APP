@@ -123,6 +123,26 @@ export default function Login({ variant = 'client' }) {
     return () => { cancelled = true; };
   }, [isChief]);
 
+  // Only the locations this username may log in at (re-read as the username is typed).
+  const labLocations = lab?.tenant?.locations;
+  useEffect(() => {
+    if (isChief || !labLocations || labLocations.length < 2) return undefined;
+    let cancelled = false;
+    const name = username.trim();
+    const timer = setTimeout(() => {
+      api.get('/auth/tenant/locations', { params: { username: name || undefined } })
+        .then(({ data }) => {
+          if (cancelled) return;
+          const list = data.locations || [];
+          setLocations(list);
+          // Keep the pick if still allowed; a single allowed location is used without asking.
+          setLocationId((cur) => (list.some((l) => String(l.id) === String(cur)) ? cur : (list.length === 1 ? String(list[0].id) : '')));
+        })
+        .catch(() => {});
+    }, name ? 350 : 0);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [username, labLocations, isChief]);
+
   const labName = lab?.tenant?.name;
   const noLab = !isChief && lab && !lab.tenant;
 
@@ -187,6 +207,22 @@ export default function Login({ variant = 'client' }) {
                   </div>
                 </div>
               )}
+              <label className="vl-field">
+                <span className="vl-label">Username</span>
+                <div className="vl-input">
+                  <IconUser />
+                  <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Enter your username" autoComplete="username" required />
+                </div>
+              </label>
+              {!isChief && locations.length === 1 && (labLocations?.length || 0) > 1 && (
+                <div className="vl-field">
+                  <span className="vl-label">Location</span>
+                  <div className="vl-input vl-readonly">
+                    <IconPin />
+                    <span>{locations[0].name}</span>
+                  </div>
+                </div>
+              )}
               {!isChief && locations.length > 1 && (
                 <label className="vl-field">
                   <span className="vl-label">Select Location</span>
@@ -199,13 +235,6 @@ export default function Login({ variant = 'client' }) {
                   </div>
                 </label>
               )}
-              <label className="vl-field">
-                <span className="vl-label">Username</span>
-                <div className="vl-input">
-                  <IconUser />
-                  <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Enter your username" autoComplete="username" required />
-                </div>
-              </label>
               <label className="vl-field">
                 <span className="vl-label">Password</span>
                 <div className="vl-input">

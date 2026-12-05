@@ -7,7 +7,9 @@ const { signToken } = require('../utils/jwt');
 const { syncClientPaymentStatus } = require('./subscription.controller');
 const { mintSystemUserSession } = require('./client.controller');
 const { screensForUser } = require('./roleScreen.controller');
-const { activeLocations, resolveLoginLocation, locationInfo, barcodeReceiveRequired } = require('../utils/location');
+const {
+  activeLocations, resolveLoginLocation, locationInfo, barcodeReceiveRequired, allowedLocationIds,
+} = require('../utils/location');
 const { requestSubdomain, clientForRequest } = require('../utils/tenant');
 
 // POST /api/auth/chief-admin/login
@@ -53,6 +55,25 @@ async function getLoginTenant(req, res) {
       locations: locations.length > 1 ? locations.map((l) => ({ id: l.id, name: l.name, isMain: l.isMain })) : [],
     },
   });
+}
+
+// GET /api/auth/tenant/locations?username=
+// The login screen's location list for the username typed: only the locations
+// that user may log in at. An unknown username (or one with all locations)
+// gets the full list, so the answer doesn't reveal which usernames exist.
+async function getLoginLocations(req, res) {
+  const client = await clientForRequest(req);
+  if (!client || !client.active) return res.json({ locations: [] });
+  const all = await activeLocations(client.id);
+  if (all.length <= 1) return res.json({ locations: [] });
+  let usable = all;
+  const username = String(req.query.username || '').trim();
+  if (username) {
+    const user = await ClientUser.findOne({ where: { clientId: client.id, username: { [Op.iLike]: username }, active: true } });
+    const allowed = user ? await allowedLocationIds(user) : null;
+    if (allowed) usable = all.filter((l) => allowed.includes(l.id));
+  }
+  return res.json({ locations: usable.map((l) => ({ id: l.id, name: l.name, isMain: l.isMain })) });
 }
 
 // POST /api/auth/login  { username, password, locationId }
@@ -188,4 +209,6 @@ async function logout(req, res) {
   return res.json({ message: 'Logged out.' });
 }
 
-module.exports = { chiefAdminLogin, clientUserLogin, getLoginTenant, changeOwnPassword, logout };
+module.exports = {
+  chiefAdminLogin, clientUserLogin, getLoginTenant, getLoginLocations, changeOwnPassword, logout,
+};
