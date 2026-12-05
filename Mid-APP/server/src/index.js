@@ -90,6 +90,10 @@ async function start() {
   // column - each round trip to a far-away database adds to every cold start.
   await sequelize.query([
     'ALTER TABLE parameter_master ADD COLUMN IF NOT EXISTS method VARCHAR(255)',
+    // Test-wise processing location (multi-location labs); older samples are processed where collected.
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "processingLocationId" INTEGER REFERENCES client_location(id) ON DELETE SET NULL',
+    'UPDATE sample SET "processingLocationId" = "locationId" WHERE "processingLocationId" IS NULL AND "locationId" IS NOT NULL',
+    'CREATE INDEX IF NOT EXISTS sample_processing_location ON sample ("processingLocationId")',
     'ALTER TABLE parameter_master ADD COLUMN IF NOT EXISTS sequence INTEGER',
     'ALTER TABLE client_role_screen ADD COLUMN IF NOT EXISTS "grantedScreens" JSON NOT NULL DEFAULT \'[]\'',
     'ALTER TABLE parameter_master ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true',

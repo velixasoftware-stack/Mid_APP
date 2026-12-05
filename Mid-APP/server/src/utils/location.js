@@ -1,4 +1,5 @@
-const { sequelize, ClientLocation, ClientLocationTestPrice, ClientUserLocation } = require('../models');
+const { Op } = require('sequelize');
+const { sequelize, Client, ClientLocation, ClientLocationTestPrice, ClientUserLocation, ClientTestProcessingLocation } = require('../models');
 
 /** A client's active locations, Main first. */
 function activeLocations(clientId) {
@@ -51,6 +52,46 @@ function locationWhere(req) {
   return req.user?.locationFilter ? { locationId: req.user.locationFilter } : {};
 }
 
+/**
+ * Lab-side sample lists for a single-location user. Before collection a sample
+ * belongs to the location it was billed at; once collected it belongs to the
+ * location that processes it (its Barcode Received and lab screens).
+ *   stage 'collection' | 'processing' | 'both'
+ */
+function sampleLocationWhere(req, stage = 'both') {
+  const L = req.user?.locationFilter;
+  if (!L) return {};
+  const processingHere = { [Op.or]: [{ processingLocationId: L }, { processingLocationId: null, locationId: L }] };
+  if (stage === 'collection') return { locationId: L };
+  if (stage === 'processing') return processingHere;
+  return {
+    [Op.or]: [
+      { status: 'PENDING_COLLECTION', locationId: L },
+      { [Op.and]: [{ status: { [Op.ne]: 'PENDING_COLLECTION' } }, processingHere] },
+    ],
+  };
+}
+
+/** testId -> the location that processes it, for tests billed at collectLocationId. */
+async function processingLocationsFor(clientId, testIds, collectLocationId, transaction) {
+  const rows = testIds.length
+    ? await ClientTestProcessingLocation.findAll({ where: { clientId, testId: testIds }, transaction })
+    : [];
+  const byTest = new Map(rows.map((r) => [r.testId, r.locationId]));
+  return (testId) => byTest.get(Number(testId)) || collectLocationId || null;
+}
+
+/**
+ * Whether collected samples must be scanned in (Barcode Received) before
+ * results: the lab's own setting, or always once tests are routed to
+ * processing locations (the sample travels between locations).
+ */
+async function barcodeReceiveRequired(clientId) {
+  const client = await Client.findByPk(clientId, { attributes: ['requireBarcodeReceive'] });
+  if (client?.requireBarcodeReceive) return true;
+  return (await ClientTestProcessingLocation.count({ where: { clientId } })) > 0;
+}
+
 /** The location new bills go to: this session's, else the client's Main one. */
 async function sessionLocationId(req) {
   if (req.user?.locationId) return req.user.locationId;
@@ -91,5 +132,5 @@ async function backfillMainLocation(clientId, mainId) {
 
 module.exports = {
   allowedLocationIds,
-  activeLocations, resolveLoginLocation, locationWhere, sessionLocationId, applyLocationPrices, backfillMainLocation, locationInfo,
+  activeLocations, resolveLoginLocation, locationWhere, sampleLocationWhere, processingLocationsFor, barcodeReceiveRequired, sessionLocationId, applyLocationPrices, backfillMainLocation, locationInfo,
 };

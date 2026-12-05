@@ -295,7 +295,7 @@ export default function AppHome() {
 
   useEffect(() => {
     api.get('/dashboard/home').then((r) => setStats(r.data)).catch(() => setStats(false));
-    api.get('/billing-settings').then((r) => setNeedReceive(!!r.data.requireBarcodeReceive)).catch(() => {});
+    api.get('/billing-settings').then((r) => setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => {});
   }, []);
   useEffect(() => {
     api.get('/payments/status').then((r) => setSubInfo(r.data)).catch(() => {});

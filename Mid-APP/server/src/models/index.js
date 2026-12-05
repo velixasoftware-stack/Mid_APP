@@ -291,6 +291,14 @@ const ClientUserLocation = sequelize.define('ClientUserLocation', {
   locationId: { type: DataTypes.INTEGER, primaryKey: true },
 }, { tableName: 'client_user_location', timestamps: false });
 
+// Which location processes a test (multi-location labs). No row = the test
+// is processed where its sample is collected.
+const ClientTestProcessingLocation = sequelize.define('ClientTestProcessingLocation', {
+  clientId: { type: DataTypes.INTEGER, primaryKey: true },
+  testId: { type: DataTypes.INTEGER, primaryKey: true },
+  locationId: { type: DataTypes.INTEGER, allowNull: false },
+}, { tableName: 'client_test_processing_location', timestamps: false });
+
 // A non-Main location's own price for a test, replacing the Main price there.
 const ClientLocationTestPrice = sequelize.define('ClientLocationTestPrice', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
@@ -915,6 +923,10 @@ const Sample = sequelize.define('Sample', {
   // a pasted table) rather than the one-line box - kept so it reopens the same way.
   remarks: { type: DataTypes.TEXT },
   remarksBig: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // Where the test is run (multi-location labs). locationId stays where the
+  // bill was made / sample collected; after collection the sample goes to
+  // this location's Barcode Received and lab screens.
+  processingLocationId: { type: DataTypes.INTEGER },
   ...AUDIT_FIELDS,
 }, { tableName: 'sample' });
 
@@ -1021,6 +1033,7 @@ ClientLocation.hasMany(Bill, { foreignKey: 'locationId' });
 Bill.belongsTo(ClientLocation, { foreignKey: 'locationId' });
 ClientLocation.hasMany(Sample, { foreignKey: 'locationId' });
 Sample.belongsTo(ClientLocation, { foreignKey: 'locationId' });
+Sample.belongsTo(ClientLocation, { foreignKey: 'processingLocationId', as: 'ProcessingLocation', constraints: false });
 
 Client.hasMany(ClientTestPrice, { foreignKey: 'clientId', onDelete: 'CASCADE' });
 ClientTestPrice.belongsTo(Client, { foreignKey: 'clientId' });
@@ -1231,6 +1244,7 @@ module.exports = {
   ClientUser,
   ClientLocation,
   ClientUserLocation,
+  ClientTestProcessingLocation,
   ClientLocationTestPrice,
   TestGroup,
   StoredFile,

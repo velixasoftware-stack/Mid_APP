@@ -6,7 +6,9 @@
  */
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const { ClientUser, Role, Client, ClientLocation, ClientUserLocation } = require('../models');
+const {
+  ClientUser, Role, Client, ClientLocation, ClientUserLocation, ClientTestProcessingLocation, TestMaster, ClientTestPrice,
+} = require('../models');
 const { backfillMainLocation } = require('../utils/location');
 const { ALL_ROLES, ALL_SCREEN_KEYS } = require('../utils/roles');
 const { calculatePlanAmount } = require('../utils/pricing');
@@ -322,6 +324,14 @@ async function updateLocation(req, res) {
   if (f.locationType !== undefined && !LOCATION_TYPES.includes(f.locationType)) {
     return res.status(400).json({ message: 'Choose Processing Location, Collection Centre or Both' });
   }
+  // A location that processes tests must stay a processing location until they are moved.
+  const stopsProcessing = (f.locationType === 'COLLECTION' && location.locationType !== 'COLLECTION') || req.body.active === false;
+  if (stopsProcessing) {
+    const routed = await ClientTestProcessingLocation.count({ where: { clientId, locationId: location.id } });
+    if (routed) {
+      return res.status(400).json({ message: `${routed} test${routed === 1 ? ' is' : 's are'} processed at ${location.name}. Move ${routed === 1 ? 'it' : 'them'} to another location in Test Processing Locations first.` });
+    }
+  }
   if (req.body.active !== undefined) {
     if (typeof req.body.active !== 'boolean') return res.status(400).json({ message: 'active must be true or false' });
     if (!req.body.active && location.isMain) return res.status(400).json({ message: 'The Main location cannot be made inactive' });
@@ -331,7 +341,61 @@ async function updateLocation(req, res) {
   return res.json(locationJson(location));
 }
 
+// ---- Test-wise processing location (multi-location labs) ----
+
+/** Locations that can process tests: active, Processing Location or Both. */
+function processingLocations(clientId) {
+  return ClientLocation.findAll({
+    where: { clientId, active: true, locationType: { [Op.in]: ['PROCESSING', 'BOTH'] } },
+    order: [['isMain', 'DESC'], ['name', 'ASC']],
+  });
+}
+
+// GET /api/client-admin/processing-locations
+// The lab's tests, each with the location that processes it (null = where collected).
+async function listProcessingLocations(req, res) {
+  const { clientId } = req.user;
+  const priced = await ClientTestPrice.findAll({ where: { clientId }, attributes: ['testId'] });
+  const tests = await TestMaster.findAll({
+    where: { active: true, [Op.or]: [{ clientId }, { id: priced.map((p) => p.testId) }] },
+    attributes: ['id', 'testCode', 'testName', 'category', 'sampleType'],
+    order: [['testName', 'ASC']],
+  });
+  const routes = await ClientTestProcessingLocation.findAll({ where: { clientId } });
+  const byTest = new Map(routes.map((r) => [r.testId, r.locationId]));
+  const locations = await processingLocations(clientId);
+  const allLocations = await ClientLocation.findAll({ where: { clientId }, attributes: ['id', 'name', 'locationType', 'active', 'isMain'] });
+  return res.json({
+    locations: locations.map((l) => ({ id: l.id, name: l.name, locationType: l.locationType, isMain: l.isMain })),
+    locationCount: allLocations.length,
+    tests: tests.map((t) => ({ ...t.toJSON(), locationId: byTest.get(t.id) || null })),
+  });
+}
+
+// PUT /api/client-admin/processing-locations  { testIds: [..], locationId: number | null }
+// locationId null: processed where the sample is collected.
+async function setProcessingLocation(req, res) {
+  const { clientId } = req.user;
+  const testIds = [...new Set((req.body.testIds || []).map(Number).filter(Boolean))];
+  if (!testIds.length) return res.status(400).json({ message: 'Select at least one test' });
+  const locationId = req.body.locationId == null || req.body.locationId === '' ? null : Number(req.body.locationId);
+  if (locationId !== null) {
+    const ok = (await processingLocations(clientId)).some((l) => l.id === locationId);
+    if (!ok) return res.status(400).json({ message: 'Choose an active Processing Location (or a Both location)' });
+  }
+  const priced = await ClientTestPrice.findAll({ where: { clientId, testId: testIds }, attributes: ['testId'] });
+  const own = await TestMaster.findAll({ where: { id: testIds, [Op.or]: [{ clientId }, { id: priced.map((p) => p.testId) }] }, attributes: ['id'] });
+  if (own.length !== testIds.length) return res.status(404).json({ message: 'Some tests were not found in this lab' });
+
+  await ClientTestProcessingLocation.destroy({ where: { clientId, testId: testIds } });
+  if (locationId !== null) {
+    await ClientTestProcessingLocation.bulkCreate(testIds.map((testId) => ({ clientId, testId, locationId })));
+  }
+  return res.json({ updated: testIds.length, message: `${testIds.length} test${testIds.length === 1 ? '' : 's'} updated` });
+}
+
 module.exports = {
+  listProcessingLocations, setProcessingLocation,
   listRoles, createRole, updateRole, deleteRole,
   listUsers, createUser, updateUser, resetPassword, uploadSignature,
   listLocations, createLocation, updateLocation,

@@ -3,7 +3,7 @@ const {
   sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient,
   ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation,
 } = require('../models');
-const { locationWhere, sessionLocationId, applyLocationPrices } = require('../utils/location');
+const { locationWhere, sessionLocationId, applyLocationPrices, processingLocationsFor, barcodeReceiveRequired } = require('../utils/location');
 const { findOrCreatePatient } = require('./patient.controller');
 const { findOrCreateDoctor } = require('./referralDoctor.controller');
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
@@ -278,6 +278,7 @@ async function createBill(req, res) {
       // This client's own barcode series (e.g. ABC0000001) for every test
       // without a barcode typed in at billing.
       const autoBarcodes = await nextBarcodes(clientId, lines.filter((l) => !barcodes?.[l.testId]?.toString().trim()).length, t);
+      const processedAt = await processingLocationsFor(clientId, lines.map((l) => l.testId), locationId, t);
       for (const line of lines) {
         const billItem = await BillItem.create({
           billId: bill.id, testId: line.testId, price: line.price, originalPrice: line.originalPrice, packageId: line.packageId,
@@ -285,7 +286,7 @@ async function createBill(req, res) {
 
         const manualBarcode = barcodes?.[line.testId]?.toString().trim();
         const sample = await Sample.create({
-          clientId, billItemId: billItem.id, locationId,
+          clientId, billItemId: billItem.id, locationId, processingLocationId: processedAt(line.testId),
           barcode: manualBarcode || autoBarcodes.shift(),
           // A barcode entered at billing time means the sample was already
           // physically labelled/collected right then - skip straight to
@@ -366,8 +367,9 @@ async function addBillItem(req, res) {
       billId: bill.id, testId, price, originalPrice: Number(priceRow.price),
     }, { transaction: t });
 
+    const processedAt = await processingLocationsFor(clientId, [testId], bill.locationId, t);
     const sample = await Sample.create({
-      clientId, billItemId: billItem.id, locationId: bill.locationId, barcode: (await nextBarcodes(clientId, 1, t))[0], status: 'PENDING_COLLECTION',
+      clientId, billItemId: billItem.id, locationId: bill.locationId, processingLocationId: processedAt(testId), barcode: (await nextBarcodes(clientId, 1, t))[0], status: 'PENDING_COLLECTION',
     }, { transaction: t });
     await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
 
@@ -749,6 +751,8 @@ async function getBillingSettings(req, res) {
     postDiscountAllowedDays: client.postDiscountAllowedDays,
     defaultGstPercent: client.defaultGstPercent,
     requireBarcodeReceive: client.requireBarcodeReceive,
+    // Tests routed to processing locations make the Barcode Received step mandatory.
+    barcodeReceiveActive: await barcodeReceiveRequired(client.id),
   });
 }
 

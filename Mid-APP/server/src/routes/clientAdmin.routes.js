@@ -24,5 +24,7 @@ router.post('/users/:id/signature', upload.single('signature'), ctrl.uploadSigna
 router.get('/locations', ctrl.listLocations);
 router.post('/locations', ctrl.createLocation);
 router.put('/locations/:id', ctrl.updateLocation);
+router.get('/processing-locations', ctrl.listProcessingLocations);
+router.put('/processing-locations', ctrl.setProcessingLocation);
 
 module.exports = router;

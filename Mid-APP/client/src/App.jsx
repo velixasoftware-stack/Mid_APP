@@ -27,6 +27,7 @@ import Tickets from './pages/Admin/Tickets';
 import Roles from './pages/Admin/Roles';
 import Users from './pages/Admin/Users';
 import Locations from './pages/Admin/Locations';
+import ProcessingLocations from './pages/Admin/ProcessingLocations';
 import { ChiefTestMaster, ChiefPatientTitles, ChiefTestRemoval } from './pages/ChiefAdmin/MasterScope';
 import TestMaster from './pages/Admin/TestMaster';
 import PatientTitles from './pages/Admin/PatientTitles';
@@ -110,6 +111,7 @@ export default function App() {
         <Route path="test-parameters" element={<ProtectedRoute type="CLIENT_USER" screens={['test-parameters','masters']}><TestParameters /></ProtectedRoute>} />
         <Route path="users" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Users /></ProtectedRoute>} />
         <Route path="locations" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Locations /></ProtectedRoute>} />
+        <Route path="processing-locations" element={<ProtectedRoute type="CLIENT_USER" adminOnly><ProcessingLocations /></ProtectedRoute>} />
         <Route path="roles" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Roles /></ProtectedRoute>} />
         <Route path="role-screens" element={<Navigate to="/app/roles" replace />} />
         <Route path="reset-password" element={<ProtectedRoute type="CLIENT_USER"><ResetPassword /></ProtectedRoute>} />

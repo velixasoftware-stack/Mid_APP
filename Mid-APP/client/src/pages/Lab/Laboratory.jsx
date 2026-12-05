@@ -120,7 +120,7 @@ export default function Laboratory() {
   // Read fresh (not from login), so switching the step on/off applies without signing out.
   const [needReceive, setNeedReceive] = useState(false);
   useEffect(() => {
-    api.get('/billing-settings').then((r) => setNeedReceive(!!r.data.requireBarcodeReceive)).catch(() => {});
+    api.get('/billing-settings').then((r) => setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => {});
   }, []);
   const STATUS_TABS = useMemo(() => statusTabs(needReceive), [needReceive]);
   const TAB_STATUSES = useMemo(() => Object.fromEntries(STATUS_TABS.filter((t) => t.statuses).map((t) => [t.key, t.statuses])), [STATUS_TABS]);

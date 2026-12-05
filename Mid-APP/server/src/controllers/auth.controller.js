@@ -7,7 +7,7 @@ const { signToken } = require('../utils/jwt');
 const { syncClientPaymentStatus } = require('./subscription.controller');
 const { mintSystemUserSession } = require('./client.controller');
 const { screensForUser } = require('./roleScreen.controller');
-const { activeLocations, resolveLoginLocation, locationInfo } = require('../utils/location');
+const { activeLocations, resolveLoginLocation, locationInfo, barcodeReceiveRequired } = require('../utils/location');
 const { requestSubdomain, clientForRequest } = require('../utils/tenant');
 
 // POST /api/auth/chief-admin/login
@@ -147,7 +147,7 @@ async function clientUserLogin(req, res) {
       paymentStatus,
       allowBillCancellationRefund: client.allowBillCancellationRefund,
       qrPaymentRequired: client.qrPaymentRequired,
-      requireBarcodeReceive: !!client.requireBarcodeReceive,
+      requireBarcodeReceive: await barcodeReceiveRequired(client.id),
       ...(await locationInfo(client.id, location)),
     },
   });

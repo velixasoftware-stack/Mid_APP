@@ -2,9 +2,9 @@ const crypto = require('crypto');
 const { Op } = require('sequelize');
 const {
   sequelize, Sample, BillItem, TestMaster, ParameterMaster, Result, Report, Bill, Patient, Client,
-  ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen,
+  ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen, ClientLocation,
 } = require('../models');
-const { locationWhere } = require('../utils/location');
+const { sampleLocationWhere, barcodeReceiveRequired } = require('../utils/location');
 const { buildParameterInsight } = require('../utils/trendInsights');
 const { resolveNormalRange, printedRangeText } = require('../utils/normalRange');
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
@@ -113,7 +113,9 @@ async function withResolvedRanges(sampleJson, hidden, { rangesAttached = false }
 async function listSamples(req, res) {
   const { clientId } = req.user;
   const { status } = req.query;
-  const where = { clientId, ...locationWhere(req) };
+  // Not collected yet: the billing location's. Collected: the processing location's.
+  const stage = !status ? 'both' : status === 'PENDING_COLLECTION' ? 'collection' : 'processing';
+  const where = { clientId, ...sampleLocationWhere(req, stage) };
   if (status) where.status = status;
 
   const samples = await Sample.findAll({ where, include: buildSampleIncludes(clientId), order: [['createdAt', 'DESC']] });
@@ -128,6 +130,15 @@ async function listSamples(req, res) {
   // canRevoke: released and still inside the revoke window - the lab screen
   // offers Revoke only for these (the server re-checks on revoke anyway).
   for (const s of withRanges) s.canRevoke = !revokeBlockReason(s);
+  // Multi-location labs: where each sample was collected and where it is processed.
+  const locations = await ClientLocation.findAll({ where: { clientId }, attributes: ['id', 'name'] });
+  if (locations.length > 1) {
+    const name = new Map(locations.map((l) => [l.id, l.name]));
+    for (const s of withRanges) {
+      s.collectionLocationName = name.get(s.locationId) || null;
+      s.processingLocationName = name.get(s.processingLocationId || s.locationId) || null;
+    }
+  }
   return res.json(withRanges);
 }
 
@@ -190,12 +201,13 @@ async function receiveSamples(req, res) {
   const ids = [...new Set((req.body.sampleIds || []).map(Number).filter(Boolean))];
   if (barcodes.length === 0 && ids.length === 0) return res.status(400).json({ message: 'Scan or enter a barcode' });
 
-  const where = { clientId, ...locationWhere(req) };
+  // Received at the location that processes the test.
+  const where = { clientId, ...sampleLocationWhere(req, 'processing') };
   const or = [];
   if (barcodes.length) or.push({ barcode: barcodes });
   if (ids.length) or.push({ id: ids });
   const samples = await Sample.findAll({
-    where: { ...where, [Op.or]: or },
+    where: { [Op.and]: [where, { [Op.or]: or }] },
     include: [{ model: BillItem, attributes: ['id', 'status'], include: [{ model: TestMaster, attributes: ['testName'] }, { model: Bill, attributes: ['billNo'], include: [{ model: Patient, attributes: ['name'] }] }] }],
   });
 
@@ -253,7 +265,7 @@ async function enterResults(req, res) {
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
   // A client using the Barcode Received step enters results only once the
   // sample was received at the lab; otherwise straight after collection.
-  const { requireBarcodeReceive } = await Client.findByPk(clientId, { attributes: ['requireBarcodeReceive'] }) || {};
+  const requireBarcodeReceive = await barcodeReceiveRequired(clientId);
   const allowed = requireBarcodeReceive
     ? ['RECEIVED', 'RESULT_ENTERED', 'VERIFIED']
     : ['COLLECTED', 'RECEIVED', 'RESULT_ENTERED', 'VERIFIED'];
@@ -747,7 +759,7 @@ async function getPendingTests(req, res) {
   const samples = await Sample.findAll({
     where: {
       clientId,
-      ...locationWhere(req),
+      [Op.and]: [sampleLocationWhere(req, 'both')],
       status: { [Op.in]: PENDING_STATUS_LABEL[status] ? [status] : Object.keys(PENDING_STATUS_LABEL) },
     },
     include: [{

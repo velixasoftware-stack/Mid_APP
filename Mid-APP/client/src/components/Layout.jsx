@@ -33,6 +33,7 @@ const EXTRA_NAV = [
   { key: 'masters', to: '/app/patient-titles', label: 'Patient Titles', icon: 'user', group: 'Admin' },
   { key: 'masters', to: '/app/test-removal', label: 'Test Removal', icon: 'close', group: 'Admin' },
   { adminOnly: true, to: '/app/locations', label: 'Locations', icon: 'pin', group: 'Admin' },
+  { adminOnly: true, to: '/app/processing-locations', label: 'Test Processing Locations', icon: 'lab', group: 'Admin' },
   { adminOnly: true, to: '/app/users', label: 'Users', icon: 'team', group: 'Admin' },
   { adminOnly: true, to: '/app/roles', label: 'Roles & Screens', icon: 'branding', group: 'Admin' },
 ];
@@ -306,7 +307,7 @@ export function AppLayout() {
     api.get('/role-screens/effective').then((r) => setRoleScreens(r.data)).catch(() => {});
     // Re-read this user's own screens: a role may have changed since login.
     api.get('/role-screens/mine').then((r) => setMyScreens(r.data)).catch(() => {});
-    api.get('/billing-settings').then((r) => setNeedReceive(!!r.data.requireBarcodeReceive)).catch(() => {});
+    api.get('/billing-settings').then((r) => setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => {});
   }, []);
 
   return (

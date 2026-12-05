@@ -15,6 +15,7 @@ export default function BarcodeReceive() {
   const [log, setLog] = useState([]); // this session's scans, newest first
   const [selected, setSelected] = useState(() => new Set());
   const [search, setSearch] = useState('');
+  const [atLocation, setAtLocation] = useState(''); // processing location filter (multi-location labs)
   const [busy, setBusy] = useState(false);
   const inputRef = useRef(null);
 
@@ -23,7 +24,7 @@ export default function BarcodeReceive() {
     setPending(data.filter((s) => s.BillItem?.status !== 'CANCELLED'));
   }
   useEffect(() => {
-    api.get('/billing-settings').then((r) => setEnabled(!!r.data.requireBarcodeReceive)).catch(() => setEnabled(false));
+    api.get('/billing-settings').then((r) => setEnabled(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => setEnabled(false));
     load();
   }, []);
 
@@ -50,13 +51,17 @@ export default function BarcodeReceive() {
     receive({ barcodes: [code] });
   }
 
+  // Multi-location labs: each sample shows where it was collected and where it is processed.
+  const multiLocation = pending.some((s) => s.processingLocationName);
+  const processingNames = useMemo(() => [...new Set(pending.map((s) => s.processingLocationName).filter(Boolean))].sort(), [pending]);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return pending.filter((s) => {
       const bill = s.BillItem?.Bill;
-      return !q || `${s.barcode} ${bill?.billNo} ${bill?.Patient?.name} ${bill?.Patient?.umr} ${s.BillItem?.TestMaster?.testName}`.toLowerCase().includes(q);
+      if (atLocation && s.processingLocationName !== atLocation) return false;
+      return !q || `${s.barcode} ${bill?.billNo} ${bill?.Patient?.name} ${bill?.Patient?.umr} ${s.BillItem?.TestMaster?.testName} ${s.collectionLocationName || ''}`.toLowerCase().includes(q);
     });
-  }, [pending, search]);
+  }, [pending, search, atLocation]);
   const allShown = shown.length > 0 && shown.every((s) => selected.has(s.id));
   const toggle = (id) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const okCount = log.filter((l) => l.ok).length;
@@ -119,6 +124,12 @@ export default function BarcodeReceive() {
         <div className="masters-row" style={{ marginBottom: 8 }}>
           <strong style={{ alignSelf: 'center' }}>Waiting to be received ({pending.length})</strong>
           <input className="masters-search" placeholder="Search patient, bill, barcode, test…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          {processingNames.length > 1 && (
+            <select value={atLocation} onChange={(e) => setAtLocation(e.target.value)} style={{ width: 'auto' }} aria-label="Processing location">
+              <option value="">All processing locations</option>
+              {processingNames.map((n) => <option key={n} value={n}>Processed at {n}</option>)}
+            </select>
+          )}
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, fontWeight: 'normal', whiteSpace: 'nowrap' }}>
             <input type="checkbox" style={{ width: 16, height: 16 }} checked={allShown} disabled={shown.length === 0}
               onChange={() => setSelected((p) => { const n = new Set(p); shown.forEach((s) => (allShown ? n.delete(s.id) : n.add(s.id))); return n; })} />
@@ -130,7 +141,7 @@ export default function BarcodeReceive() {
         </div>
         <div className="masters-table-wrap">
           <table className="orders-table">
-            <thead><tr><th style={{ width: 30 }} /><th>Barcode</th><th>Patient</th><th>Test</th><th>Bill</th><th>Collected</th></tr></thead>
+            <thead><tr><th style={{ width: 30 }} /><th>Barcode</th><th>Patient</th><th>Test</th><th>Bill</th>{multiLocation && <><th>From</th><th>Processing at</th></>}<th>Collected</th></tr></thead>
             <tbody>
               {shown.map((s) => {
                 const bill = s.BillItem?.Bill;
@@ -141,6 +152,12 @@ export default function BarcodeReceive() {
                     <td data-label="Patient">{bill?.Patient?.name}<div className="cell-sub">{bill?.Patient?.umr}</div></td>
                     <td data-label="Test">{s.BillItem?.TestMaster?.testName}</td>
                     <td data-label="Bill">{bill?.billNo}</td>
+                    {multiLocation && (
+                      <>
+                        <td data-label="From">{s.collectionLocationName || '—'}</td>
+                        <td data-label="Processing at"><span className="badge">{s.processingLocationName || '—'}</span></td>
+                      </>
+                    )}
                     <td data-label="Collected" className="cell-sub">
                       {s.collectedAt ? new Date(s.collectedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—'}
                       {s.collectedBy && <div>by {s.collectedBy}</div>}
@@ -148,7 +165,7 @@ export default function BarcodeReceive() {
                   </tr>
                 );
               })}
-              {shown.length === 0 && <tr><td colSpan={6}>{pending.length ? 'No samples match.' : 'Nothing waiting - every collected sample has been received.'}</td></tr>}
+              {shown.length === 0 && <tr><td colSpan={multiLocation ? 8 : 6}>{pending.length ? 'No samples match.' : 'Nothing waiting - every collected sample has been received.'}</td></tr>}
             </tbody>
           </table>
         </div>
