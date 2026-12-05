@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PaymentPendingModal from './PaymentPendingModal';
 import Announcements from './Announcements';
@@ -105,15 +105,29 @@ function SidebarBrand({ title, subtitle }) {
   );
 }
 
-/** The lab's own name in the logo's place, over "HMS / LIMS". */
-function LabBrand({ name, location }) {
+/** The lab's own name in the logo's place, over "HMS / LIMS", with the menu's collapse toggle. */
+function LabBrand({ name, location, collapsed, onToggle }) {
+  const initials = (name || 'Lab').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   return (
     <div className="lab-brand">
-      <div className="lab-brand-name">{name || 'Your Lab'}</div>
-      <div className="lab-brand-sub">HMS / LIMS{location ? ` · ${location}` : ''}</div>
+      <div className="lab-brand-mark" title={name}>{initials}</div>
+      <div className="lab-brand-text">
+        <div className="lab-brand-name" title={name}>{name || 'Your Lab'}</div>
+        <div className="lab-brand-sub">HMS / LIMS{location ? ` · ${location}` : ''}</div>
+      </div>
+      <button type="button" className="lab-collapse" onClick={onToggle}
+        aria-label={collapsed ? 'Expand menu' : 'Collapse menu'} title={collapsed ? 'Expand menu' : 'Collapse menu'}>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          {collapsed ? <path d="M9 6l6 6-6 6" /> : <path d="M15 6l-6 6 6 6" />}
+        </svg>
+      </button>
     </div>
   );
 }
+
+const SearchGlyph = () => (
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+);
 
 // The built-in roles' default screens (the server's own copy decides access).
 export const DEFAULT_ROLE_SCREENS = {
@@ -236,6 +250,36 @@ export function AppLayout() {
   // Barcode Received is in the menu only for a lab that uses that step.
   const [needReceive, setNeedReceive] = useState(!!auth?.client?.requireBarcodeReceive);
   const links = getNavLinks(auth?.user).filter((l) => l.key !== 'barcode-receive' || needReceive);
+  // Collapsed = icons only; remembered on this computer.
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('vl_nav_collapsed') === '1');
+  const [menuQuery, setMenuQuery] = useState('');
+  const searchRef = useRef(null);
+  const navigate = useNavigate();
+  function toggleCollapsed() {
+    setCollapsed((c) => { localStorage.setItem('vl_nav_collapsed', c ? '0' : '1'); return !c; });
+  }
+  const allItems = [
+    { to: '/app', label: 'Dashboard', icon: 'home', end: true },
+    ...links,
+    { to: '/app/reset-password', label: 'Reset Password', icon: 'lock', group: 'Account' },
+    { to: '/app/tickets', label: '24/7 Support', icon: 'tickets', group: 'Support' },
+  ].filter((item, i, arr) => arr.findIndex((o) => o.to === item.to) === i);
+  const q = menuQuery.trim().toLowerCase();
+  const matches = q ? allItems.filter((i) => i.label.toLowerCase().includes(q) || (i.group || '').toLowerCase().includes(q)) : [];
+  function openSearch() {
+    if (collapsed) toggleCollapsed();
+    setNavOpen(true);
+    setTimeout(() => searchRef.current?.focus(), 60);
+  }
+  function go(to) { setMenuQuery(''); setNavOpen(false); navigate(to); }
+  // Ctrl+K jumps to the menu search from anywhere.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   useEffect(() => {
     api.get('/role-screens/effective').then((r) => setRoleScreens(r.data)).catch(() => {});
@@ -245,27 +289,53 @@ export function AppLayout() {
   }, []);
 
   return (
-    <div className="app-shell lab-shell">
+    <div className={`app-shell lab-shell${collapsed ? ' nav-collapsed' : ''}`}>
       <div className={`sidebar-overlay${navOpen ? ' open' : ''}`} onClick={() => setNavOpen(false)} />
       <aside className={`sidebar${navOpen ? ' open' : ''}`}>
-        <LabBrand name={auth?.client?.clientName} location={auth?.client?.multiLocation ? auth.client.locationName : ''} />
+        <LabBrand name={auth?.client?.clientName} location={auth?.client?.multiLocation ? auth.client.locationName : ''}
+          collapsed={collapsed} onToggle={toggleCollapsed} />
+        <div className="lab-search">
+          <button type="button" className="lab-search-icon" onClick={openSearch} title="Search menu (Ctrl+K)"><SearchGlyph /></button>
+          <input ref={searchRef} value={menuQuery} placeholder="Search menu…" aria-label="Search menu"
+            onChange={(e) => setMenuQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && matches[0]) go(matches[0].to);
+              if (e.key === 'Escape') setMenuQuery('');
+            }} />
+          {menuQuery
+            ? <button type="button" className="lab-search-clear" onClick={() => setMenuQuery('')} aria-label="Clear search">×</button>
+            : <kbd className="lab-search-kbd">Ctrl K</kbd>}
+        </div>
         <nav onClick={() => setNavOpen(false)}>
-          <NavLink to="/app" end><Icon name="home" size={17} /><span>Dashboard</span></NavLink>
-          {groupNavLinks(links).map((g) => (
-            <div className={`nav-group nav-group-${groupSlug(g.label)}`} key={g.label}>
-              <div className="nav-group-label">{g.label}</div>
-              {g.items.map((item) => (
-                <NavLink key={item.to} to={item.to}><Icon name={item.icon} size={17} /><span>{item.label}</span></NavLink>
+          {q ? (
+            <div className="nav-group">
+              <div className="nav-group-label">{matches.length ? `${matches.length} match${matches.length === 1 ? '' : 'es'}` : 'No screen matches'}</div>
+              {matches.map((item) => (
+                <NavLink key={item.to} to={item.to} end={item.end} title={item.label} onClick={() => setMenuQuery('')}>
+                  <Icon name={item.icon} size={17} /><span>{item.label}{item.group && <small className="lab-match-group">{item.group}</small>}</span>
+                </NavLink>
               ))}
             </div>
-          ))}
-          <div className="nav-group-label">Account</div>
-          <div className="nav-group nav-group-account">
-            <NavLink to="/app/reset-password"><Icon name="lock" size={17} /><span>Reset Password</span></NavLink>
-          </div>
+          ) : (
+            <>
+              <NavLink to="/app" end title="Dashboard"><Icon name="home" size={17} /><span>Dashboard</span></NavLink>
+              {groupNavLinks(links).map((g) => (
+                <div className={`nav-group nav-group-${groupSlug(g.label)}`} key={g.label}>
+                  <div className="nav-group-label">{g.label}</div>
+                  {g.items.map((item) => (
+                    <NavLink key={item.to} to={item.to} title={item.label}><Icon name={item.icon} size={17} /><span>{item.label}</span></NavLink>
+                  ))}
+                </div>
+              ))}
+              <div className="nav-group-label">Account</div>
+              <div className="nav-group nav-group-account">
+                <NavLink to="/app/reset-password" title="Reset Password"><Icon name="lock" size={17} /><span>Reset Password</span></NavLink>
+              </div>
+            </>
+          )}
         </nav>
-        <NavLink to="/app/tickets" className="lab-support" onClick={() => setNavOpen(false)}>
-          <Icon name="tickets" size={22} />
+        <NavLink to="/app/tickets" className="lab-support" onClick={() => setNavOpen(false)} title="24/7 Support">
+          <Icon name="tickets" size={20} />
           <span><strong>24/7 Support</strong><small>Raise a ticket with Velixa</small></span>
         </NavLink>
         <div className="lab-powered">Powered by Velixa Software Solutions</div>

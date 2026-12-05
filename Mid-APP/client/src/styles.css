@@ -1817,34 +1817,120 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #60a5fa
 /* ---- Lab app shell (the lab's own name in the logo's place) ---- */
 .lab-shell { background: #f4f7fc; }
 .lab-shell .sidebar {
-  width: 236px;
-  background: linear-gradient(180deg, #0b2557 0%, #0d2a63 60%, #0b2353 100%);
-  padding: 18px 12px 14px;
+  width: 244px;
+  padding: 14px 12px 12px;
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(56, 132, 255, 0.32) 0%, rgba(56, 132, 255, 0) 60%),
+    radial-gradient(90% 50% at 100% 100%, rgba(34, 197, 94, 0.18) 0%, rgba(34, 197, 94, 0) 60%),
+    linear-gradient(180deg, #0a1f4d 0%, #0d2a63 55%, #0a1d47 100%);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  transition: width 0.2s ease, padding 0.2s ease;
+  scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
-.lab-brand { padding: 4px 8px 16px; margin-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); text-align: center; }
+/* Brand: initials tile + small lab name + collapse toggle */
+.lab-brand {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px; margin-bottom: 12px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lab-brand-mark {
+  width: 36px; height: 36px; flex-shrink: 0; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13.5px; font-weight: 800; color: #fff; letter-spacing: 0.02em;
+  background: linear-gradient(135deg, #2b86f5 0%, #1d4fd8 55%, #22c55e 130%);
+  box-shadow: 0 6px 14px rgba(29, 111, 242, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+.lab-brand-text { flex: 1; min-width: 0; }
 .lab-brand-name {
-  font-size: 22px; font-weight: 800; line-height: 1.15; color: #fff;
-  letter-spacing: -0.2px; overflow-wrap: anywhere;
+  font-size: 13.5px; font-weight: 800; line-height: 1.2; color: #fff;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
 }
-.lab-brand-sub { margin-top: 4px; font-size: 13px; font-weight: 700; color: #cfe0ff; letter-spacing: 0.04em; }
-.lab-shell .nav-group-label { color: #8fa6d6; }
-.lab-shell .sidebar nav a { color: #e6eeff; font-size: 13.5px; padding: 8px 11px; border-radius: 9px; margin-bottom: 2px; }
-.lab-shell .sidebar nav a svg { width: 17px; height: 17px; color: #e6eeff !important; }
-.lab-shell .sidebar nav a:hover { background: rgba(255, 255, 255, 0.08) !important; color: #fff !important; }
+.lab-brand-sub { margin-top: 2px; font-size: 10.5px; font-weight: 700; color: #9fb9ec; letter-spacing: 0.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lab-collapse {
+  flex-shrink: 0; width: 28px; height: 28px; padding: 0; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.08); color: #cfe0ff; border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: none; cursor: pointer;
+}
+.lab-collapse:hover { background: #2b86f5; color: #fff; }
+/* Menu search */
+.lab-search {
+  position: relative; display: flex; align-items: center; margin-bottom: 6px;
+  background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px;
+}
+.lab-search:focus-within { border-color: #5aa2ff; background: rgba(255, 255, 255, 0.11); box-shadow: 0 0 0 3px rgba(43, 134, 245, 0.25); }
+.lab-search-icon {
+  flex-shrink: 0; width: 34px; height: 34px; padding: 0; border: 0; background: none; box-shadow: none;
+  color: #9fb9ec; display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.lab-search input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 6px 0 0; margin: 0;
+  background: transparent !important; border: 0 !important; box-shadow: none !important; outline: none;
+  color: #fff; font-size: 13px;
+}
+.lab-search input::placeholder { color: #8fa6d6; }
+.lab-search-kbd {
+  margin-right: 7px; padding: 2px 6px; border-radius: 5px; font: 600 10px/1.4 inherit; font-family: inherit;
+  color: #9fb9ec; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); white-space: nowrap;
+}
+.lab-search-clear {
+  margin-right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; box-shadow: none;
+  background: rgba(255, 255, 255, 0.1); color: #fff; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.lab-match-group { display: block; font-size: 10px; font-weight: 600; color: #8fa6d6; letter-spacing: 0.04em; text-transform: uppercase; }
+.lab-shell .sidebar nav a.active .lab-match-group { color: #dbe8ff; }
+/* Menu items */
+.lab-shell .nav-group-label { color: #7f98cc; letter-spacing: 0.1em; }
+.lab-shell .sidebar nav a {
+  position: relative; color: #dbe6ff; font-size: 13.5px; padding: 8px 10px; border-radius: 10px; margin-bottom: 2px;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.lab-shell .sidebar nav a svg {
+  width: 30px; height: 30px; padding: 6.5px; box-sizing: border-box; flex-shrink: 0; border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07); color: #cfe0ff !important; margin: -3px 0;
+}
+.lab-shell .sidebar nav a:hover { background: rgba(255, 255, 255, 0.08) !important; color: #fff !important; transform: translateX(2px); }
+.lab-shell .sidebar nav a:hover svg { background: rgba(43, 134, 245, 0.35); color: #fff !important; }
 .lab-shell .sidebar nav a.active {
   background: linear-gradient(90deg, #1d6ff2, #2b86f5) !important; color: #fff !important;
-  box-shadow: 0 6px 14px rgba(29, 111, 242, 0.35);
+  box-shadow: 0 8px 18px rgba(29, 111, 242, 0.38);
 }
-.lab-shell .sidebar nav a.active svg { color: #fff !important; }
+.lab-shell .sidebar nav a.active svg { background: rgba(255, 255, 255, 0.2); color: #fff !important; }
+.lab-shell .sidebar nav a.active::before {
+  content: ''; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 4px; border-radius: 0 4px 4px 0; background: #4ade80;
+}
 .lab-support {
-  display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 12px;
-  border-radius: 12px; background: linear-gradient(90deg, #1d6ff2, #2b86f5);
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px;
+  border-radius: 12px; background: linear-gradient(120deg, #1d6ff2, #2b86f5 60%, #22c55e 140%);
   color: #fff; text-decoration: none; box-shadow: 0 6px 14px rgba(29, 111, 242, 0.3);
 }
 .lab-support:hover { filter: brightness(1.07); }
-.lab-support strong { display: block; font-size: 15px; line-height: 1.2; }
+.lab-support svg { flex-shrink: 0; }
+.lab-support strong { display: block; font-size: 14px; line-height: 1.2; }
 .lab-support small { display: block; font-size: 11px; opacity: 0.9; }
-.lab-powered { margin-top: 8px; text-align: center; font-size: 10.5px; color: #8fa6d6; }
+.lab-powered { margin-top: 8px; text-align: center; font-size: 10.5px; color: #7f98cc; }
+/* Collapsed menu: icons only (desktop). Names show as tooltips. */
+@media (min-width: 901px) {
+  .nav-collapsed .sidebar { width: 72px; padding: 14px 10px 12px; }
+  .nav-collapsed .lab-brand { flex-direction: column; padding: 8px 0; gap: 8px; background: none; border-color: transparent; }
+  .nav-collapsed .lab-brand-text,
+  .nav-collapsed .lab-search input,
+  .nav-collapsed .lab-search-kbd,
+  .nav-collapsed .lab-search-clear,
+  .nav-collapsed .sidebar nav a span,
+  .nav-collapsed .lab-support span,
+  .nav-collapsed .lab-powered { display: none; }
+  .nav-collapsed .lab-search { justify-content: center; }
+  .nav-collapsed .lab-search-icon { width: 100%; }
+  .nav-collapsed .nav-group-label { font-size: 0; height: 1px; margin: 10px 8px; background: rgba(255, 255, 255, 0.12); }
+  .nav-collapsed .sidebar nav a { justify-content: center; padding: 6px 0; }
+  .nav-collapsed .sidebar nav a:hover { transform: none; }
+  .nav-collapsed .sidebar nav a.active::before { left: -10px; }
+  .nav-collapsed .lab-support { justify-content: center; padding: 10px 0; }
+}
+@media (max-width: 900px) {
+  .lab-collapse { display: none; }
+}
 /* Lab shell: a bigger, easier-to-read clock */
 .lab-shell .main-content > .topbar .topbar-clock { font-size: 16px; font-weight: 700; padding: 7px 16px; gap: 8px; color: #0b2a6f; background: #fff; box-shadow: 0 2px 10px rgba(15, 40, 90, .08); }
 .lab-shell .main-content > .topbar .topbar-clock svg { width: 18px; height: 18px; color: #2563eb; }
