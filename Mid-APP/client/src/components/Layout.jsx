@@ -105,7 +105,7 @@ function SidebarBrand({ title, subtitle }) {
   );
 }
 
-/** The lab's own name in the logo's place, over "HMS / LIMS". */
+/** The lab's own name in the logo's place. */
 function LabBrand({ name, location }) {
   const initials = (name || 'Lab').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   return (
@@ -113,7 +113,7 @@ function LabBrand({ name, location }) {
       <div className="lab-brand-mark" title={name}>{initials}</div>
       <div className="lab-brand-text">
         <div className="lab-brand-name" title={name}>{name || 'Your Lab'}</div>
-        <div className="lab-brand-sub">HMS / LIMS{location ? ` · ${location}` : ''}</div>
+        {location && <div className="lab-brand-sub">{location}</div>}
       </div>
     </div>
   );
