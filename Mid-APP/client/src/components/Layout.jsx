@@ -105,8 +105,8 @@ function SidebarBrand({ title, subtitle }) {
   );
 }
 
-/** The lab's own name in the logo's place, over "HMS / LIMS", with the menu's collapse toggle. */
-function LabBrand({ name, location, collapsed, onToggle }) {
+/** The lab's own name in the logo's place, over "HMS / LIMS". */
+function LabBrand({ name, location }) {
   const initials = (name || 'Lab').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   return (
     <div className="lab-brand">
@@ -115,13 +115,18 @@ function LabBrand({ name, location, collapsed, onToggle }) {
         <div className="lab-brand-name" title={name}>{name || 'Your Lab'}</div>
         <div className="lab-brand-sub">HMS / LIMS{location ? ` · ${location}` : ''}</div>
       </div>
-      <button type="button" className="lab-collapse" onClick={onToggle}
-        aria-label={collapsed ? 'Expand menu' : 'Collapse menu'} title={collapsed ? 'Expand menu' : 'Collapse menu'}>
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          {collapsed ? <path d="M9 6l6 6-6 6" /> : <path d="M15 6l-6 6 6 6" />}
-        </svg>
-      </button>
     </div>
+  );
+}
+
+/** A menu section's title with + / − to open or close its items. */
+function GroupHeader({ label, closed, onToggle }) {
+  return (
+    <button type="button" className="nav-group-label nav-group-toggle" aria-expanded={!closed}
+      onClick={(e) => { e.stopPropagation(); onToggle(label); }} title={closed ? `Show ${label}` : `Hide ${label}`}>
+      <span>{label}</span>
+      <span className="nav-group-sign" aria-hidden="true">{closed ? '+' : '−'}</span>
+    </button>
   );
 }
 
@@ -258,6 +263,22 @@ export function AppLayout() {
   function toggleCollapsed() {
     setCollapsed((c) => { localStorage.setItem('vl_nav_collapsed', c ? '0' : '1'); return !c; });
   }
+  // Menu sections closed with "−" (remembered on this computer).
+  const [closedGroups, setClosedGroups] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('vl_nav_closed') || '[]')); } catch { return new Set(); }
+  });
+  function toggleGroup(label) {
+    setClosedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(label)) next.delete(label); else next.add(label);
+      localStorage.setItem('vl_nav_closed', JSON.stringify([...next]));
+      return next;
+    });
+  }
+  // ☰: on a computer it shrinks/grows the menu; on a phone it opens the slide-out menu.
+  function menuButton() {
+    if (window.matchMedia('(max-width: 900px)').matches) setNavOpen(true); else toggleCollapsed();
+  }
   const allItems = [
     { to: '/app', label: 'Dashboard', icon: 'home', end: true },
     ...links,
@@ -293,7 +314,7 @@ export function AppLayout() {
       <div className={`sidebar-overlay${navOpen ? ' open' : ''}`} onClick={() => setNavOpen(false)} />
       <aside className={`sidebar${navOpen ? ' open' : ''}`}>
         <LabBrand name={auth?.client?.clientName} location={auth?.client?.multiLocation ? auth.client.locationName : ''}
-          collapsed={collapsed} onToggle={toggleCollapsed} />
+ />
         <div className="lab-search">
           <button type="button" className="lab-search-icon" onClick={openSearch} title="Search menu (Ctrl+K)"><SearchGlyph /></button>
           <input ref={searchRef} value={menuQuery} placeholder="Search menu…" aria-label="Search menu"
@@ -320,16 +341,20 @@ export function AppLayout() {
             <>
               <NavLink to="/app" end title="Dashboard"><Icon name="home" size={17} /><span>Dashboard</span></NavLink>
               {groupNavLinks(links).map((g) => (
-                <div className={`nav-group nav-group-${groupSlug(g.label)}`} key={g.label}>
-                  <div className="nav-group-label">{g.label}</div>
-                  {g.items.map((item) => (
-                    <NavLink key={item.to} to={item.to} title={item.label}><Icon name={item.icon} size={17} /><span>{item.label}</span></NavLink>
-                  ))}
+                <div className={`nav-group nav-group-${groupSlug(g.label)}${closedGroups.has(g.label) ? ' closed' : ''}`} key={g.label}>
+                  <GroupHeader label={g.label} closed={closedGroups.has(g.label)} onToggle={toggleGroup} />
+                  <div className="nav-group-items">
+                    {g.items.map((item) => (
+                      <NavLink key={item.to} to={item.to} title={item.label}><Icon name={item.icon} size={17} /><span>{item.label}</span></NavLink>
+                    ))}
+                  </div>
                 </div>
               ))}
-              <div className="nav-group-label">Account</div>
-              <div className="nav-group nav-group-account">
-                <NavLink to="/app/reset-password" title="Reset Password"><Icon name="lock" size={17} /><span>Reset Password</span></NavLink>
+              <div className={`nav-group nav-group-account${closedGroups.has('Account') ? ' closed' : ''}`}>
+                <GroupHeader label="Account" closed={closedGroups.has('Account')} onToggle={toggleGroup} />
+                <div className="nav-group-items">
+                  <NavLink to="/app/reset-password" title="Reset Password"><Icon name="lock" size={17} /><span>Reset Password</span></NavLink>
+                </div>
               </div>
             </>
           )}
@@ -343,7 +368,8 @@ export function AppLayout() {
       <main className="main-content">
         <div className="topbar">
           <div className="topbar-left">
-            <button className="hamburger-btn" aria-label="Open menu" onClick={() => setNavOpen(true)}>
+            <button className="hamburger-btn lab-menu-toggle" onClick={menuButton}
+              aria-label={collapsed ? 'Maximise menu' : 'Minimise menu'} title={collapsed ? 'Maximise menu' : 'Minimise menu'}>
               <Icon name="menu" size={18} />
             </button>
             <span className={`badge ${auth?.client?.paymentStatus}`}>{auth?.client?.paymentStatus}</span>
