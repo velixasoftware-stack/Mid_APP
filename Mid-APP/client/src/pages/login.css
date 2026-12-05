@@ -9,7 +9,7 @@
 
 .vl-hero {
   flex: 1 1 55%;
-  background: #eef4fb url('/login-hero.png') no-repeat left center / cover;
+  background: #eef4fb url('/login-hero-v2.png') no-repeat left center / cover;
   min-height: 100vh;
 }
 
@@ -222,7 +222,7 @@ html:has(.vl-login), body:has(.vl-login) { height: 100%; overflow: hidden; }
   height: 100%;
   aspect-ratio: 875 / 830;
   max-width: 60vw;
-  background: #f2f7fd url('/login-hero.png') no-repeat left center / contain;
+  background: #f2f7fd url('/login-hero-v2.png') no-repeat left center / contain;
   image-rendering: -webkit-optimize-contrast;
 }
 .vl-side { flex: 1 1 auto; min-width: 0; }
