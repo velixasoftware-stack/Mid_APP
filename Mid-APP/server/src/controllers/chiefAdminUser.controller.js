@@ -5,7 +5,7 @@ const { ALL_ROLES, ALL_CHIEF_ADMIN_ROLES, CHIEF_ADMIN_ROLES } = require('../util
 async function resolveRoles(roleNames) {
   const invalid = roleNames.filter((name) => !ALL_CHIEF_ADMIN_ROLES.includes(name));
   if (invalid.length) throw new Error(`Unknown Chief Admin role(s): ${invalid.join(', ')}`);
-  return Role.findAll({ where: { name: roleNames } });
+  return Role.findAll({ where: { name: roleNames, clientId: null } });
 }
 
 // POST /api/chief-admin-users  (Chief Admin, ADMIN role only)
@@ -134,7 +134,7 @@ async function resetPassword(req, res) {
  */
 async function ensureFirstChiefAdmin() {
   for (const name of new Set([...ALL_ROLES, ...ALL_CHIEF_ADMIN_ROLES])) {
-    await Role.findOrCreate({ where: { name } });
+    await Role.findOrCreate({ where: { name, clientId: null } });
   }
   if (await ChiefAdmin.count() > 0) return;
   const username = (process.env.CHIEF_ADMIN_USERNAME || 'chiefadmin').trim();
@@ -143,7 +143,7 @@ async function ensureFirstChiefAdmin() {
     console.warn('No Chief Admin exists and CHIEF_ADMIN_PASSWORD is not set - set it to create the first login.');
     return;
   }
-  const adminRole = await Role.findOne({ where: { name: CHIEF_ADMIN_ROLES.ADMIN } });
+  const adminRole = await Role.findOne({ where: { name: CHIEF_ADMIN_ROLES.ADMIN, clientId: null } });
   const admin = await ChiefAdmin.create({ username, passwordHash: await bcrypt.hash(password, 10), name: 'Chief Admin' });
   await admin.setRoles([adminRole]);
   console.log(`First Chief Admin "${username}" created from CHIEF_ADMIN_PASSWORD.`);

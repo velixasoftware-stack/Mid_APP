@@ -79,8 +79,23 @@ function ReportHeader({ report, includeHeader, releasedAt, onImageLoad, pageLett
   );
 }
 
+/**
+ * The reference interval with the unit after it, e.g. "12 - 15 g/dL". A range
+ * text of several lines gets the unit on each line ending in a number, unless
+ * the text already says the unit.
+ */
+function rangeWithUnit(p) {
+  const range = rangeLabel(p);
+  const unit = (p.unit || '').trim();
+  if (!unit) return range || '—';
+  if (!range) return unit;
+  return range.split('\n')
+    .map((line) => (/\d\s*$/.test(line) && !line.includes(unit) ? `${line.trimEnd()} ${unit}` : line))
+    .join('\n');
+}
+
 function ParamTableHead() {
-  return <thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Bio. Ref. Interval</th></tr></thead>;
+  return <thead><tr><th>Parameter</th><th>Result</th><th>Bio. Ref. Interval</th><th>Method</th></tr></thead>;
 }
 
 /**
@@ -99,8 +114,9 @@ function SignatureBlock({ doctor }) {
           <img src={doctor.signatureUrl} alt="Signature" style={{ height: 50, display: 'block', margin: '0 auto 4px' }} />
         )}
         <div style={{ minWidth: 160 }}>
-          <strong style={{ fontSize: 13 }}>{doctor.name}</strong>
-          {doctor.designation && <div style={{ fontSize: 12, color: '#64748b' }}>{doctor.designation}</div>}
+          <strong style={{ fontSize: 16 }}>{doctor.name}</strong>
+          {doctor.qualification && <div style={{ fontSize: 14, color: '#334155', marginTop: 2 }}>{doctor.qualification}</div>}
+          {doctor.designation && <div style={{ fontSize: 14, color: '#475569', marginTop: 2 }}>{doctor.designation}</div>}
         </div>
       </div>
     </div>
@@ -113,33 +129,48 @@ function SignatureBlock({ doctor }) {
  * on a new page, with its name above its tests and its own signature after them.
  * When the AI trend is included, each test's trend rows print right under
  * that test - so they stay inside its service group, before the signature.
+ *
+ * layout 'test' (test-wise): every test starts on its own page instead, under
+ * its service group's name, with its own signature (whoever released it).
  */
-function buildUnits({ groups, trend, includeTrend }) {
+function buildUnits({ groups, trend, includeTrend, layout = 'department' }) {
   const units = [];
   const trendRows = includeTrend && trend ? trend.parameters : [];
   const trendByBarcode = new Map();
   for (const p of trendRows) trendByBarcode.set(p.barcode, [...(trendByBarcode.get(p.barcode) || []), p]);
   const placed = new Set();
 
+  // One section = a group's name, its tests, then a signature. Department-wise
+  // a section is a whole service group; test-wise it is one test.
+  const sections = layout === 'test'
+    ? groups.flatMap((g, gi) => g.tests.map((t, ti) => ({
+      id: `g${gi}-t${ti}`, name: g.name, tests: [t], doctor: t.doctor || g.doctor,
+    })))
+    : groups.map((g, gi) => ({ id: `g${gi}`, name: g.name, tests: g.tests, doctor: g.doctor }));
+
   let testIdx = 0;
-  groups.forEach((g, gi) => {
+  sections.forEach((sec, si) => {
+    const start = units.length;
+    const headKey = `${sec.id}-head`;
     // The service group's name heads its tests.
     units.push({
-      key: `g${gi}-head`, kind: 'block', testIdx: null, keepWithNext: true, pageBreakBefore: gi > 0,
+      key: headKey, kind: 'block', testIdx: null, keepWithNext: true, pageBreakBefore: si > 0, groupHead: true,
       node: (
-        <div className={`report-group-head${gi > 0 ? ' report-group-break' : ''}`}>
-          {g.name && <div className="report-group-title">{g.name}</div>}
+        <div className={`report-group-head${si > 0 ? ' report-group-break' : ''}`}>
+          {sec.name && <div className="report-group-title">{sec.name}</div>}
         </div>
       ),
     });
-    g.tests.forEach((t) => {
+    sec.tests.forEach((t) => {
       const rows = (t.barcode && trendByBarcode.get(t.barcode)) || [];
       rows.forEach((r) => placed.add(r));
       addTestUnits(units, t, testIdx++, rows);
     });
-    if (g.doctor) {
-      units.push({ key: `g${gi}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={g.doctor} /> });
+    if (sec.doctor) {
+      units.push({ key: `${sec.id}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={sec.doctor} /> });
     }
+    // Tag the section's pieces, so a page its tests carry over onto repeats the group name at its top.
+    units.slice(start).forEach((u) => { u.headKey = headKey; u.groupName = sec.name || null; });
   });
   addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0 });
   return units;
@@ -180,9 +211,9 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
       <tr>
         <td>{p.parameterName}</td>
         <td style={p.isAbnormal ? { color: '#b91c1c', fontWeight: 700 } : undefined}>{p.value}</td>
-        <td>{p.unit || '—'}</td>
-        {/* The printed Normal Range text when set (may be several lines), else low - high. */}
-        <td className="report-ref-range">{rangeLabel(p)}</td>
+        {/* The printed Normal Range text when set (may be several lines), else low - high - with the unit after it. */}
+        <td className="report-ref-range">{rangeWithUnit(p)}</td>
+        <td className="report-param-method">{(p.method && p.method.trim()) || '—'}</td>
       </tr>
     ),
   }));
@@ -317,7 +348,14 @@ function paginate(units, h) {
     const title = units[i];
     const first = units[i + 1];
     let need = h.units[title.key] || 0;
-    if (first && first.testIdx === title.testIdx) need += (h.units[first.key] || 0) + (first.kind === 'row' ? h.tableHead : 0);
+    if (first && first.testIdx === title.testIdx) {
+      need += (h.units[first.key] || 0) + (first.kind === 'row' ? h.tableHead : 0);
+      // Pieces that must stay with that first row (its Sample Type, the
+      // group's signature, the disclaimer - e.g. a one-row test at a group's
+      // end) move with it, so the title must have room for them too - else
+      // the title is left alone at the page foot and its rows go over.
+      for (let j = i + 2; units[j]?.keepWithPrevious; j += 1) need += h.units[units[j].key] || 0;
+    }
     return need;
   };
 
@@ -341,6 +379,16 @@ function paginate(units, h) {
     for (let j = i + 1; units[j]?.keepWithPrevious; j += 1) need += h.units[units[j].key] || 0;
     if (page.units.length > 0 && page.used + need > h.available) {
       newPage();
+      // The service group carries on from the previous page: repeat its name
+      // at the top, as on the group's first page.
+      if (u.groupName && !u.groupHead) {
+        const { headKey } = u;
+        page.units.push({
+          key: `${headKey}-p${pages.length}`, kind: 'block', testIdx: null,
+          node: <div className="report-group-head"><div className="report-group-title">{u.groupName}</div></div>,
+        });
+        page.used += h.units[headKey] || 0;
+      }
       cost = costOf(u, page);
     }
     if (u.testIdx != null && u.kind !== 'title' && !page.titled.has(u.testIdx)) {
@@ -385,6 +433,15 @@ export default function LabReport({ publicToken } = {}) {
   const [error, setError] = useState('');
   const [includeHeader, setIncludeHeader] = useState(true);
   const [includeTrend, setIncludeTrend] = useState(false); // trend prints only once this is ticked
+  // 'department': each service group continues page to page (default).
+  // 'test': every test on its own page with its own signature. Remembered on this device.
+  const [layout, setLayoutState] = useState(() => {
+    try { return localStorage.getItem('reportLayout') === 'test' ? 'test' : 'department'; } catch { return 'department'; }
+  });
+  const setLayout = (v) => {
+    setLayoutState(v);
+    try { localStorage.setItem('reportLayout', v); } catch { /* storage unavailable - just not remembered */ }
+  };
   const [heights, setHeights] = useState(null);
   const [qrImage, setQrImage] = useState('');
   const measureRef = useRef(null);
@@ -424,7 +481,8 @@ export default function LabReport({ publicToken } = {}) {
     groups: report.groups || [{ name: null, tests: report.tests, doctor: report.doctor }],
     trend,
     includeTrend,
-  }) : []), [report, trend, includeTrend]);
+    layout,
+  }) : []), [report, trend, includeTrend, layout]);
 
   // Measures every unit at the printed page's exact width (in a hidden copy)
   // so the print pages can be packed without anything spilling past a page.
@@ -461,6 +519,18 @@ export default function LabReport({ publicToken } = {}) {
   useLayoutEffect(() => { measure(); }, [measure, pageLetterhead]);
 
   const pages = useMemo(() => (heights ? paginate(units, heights) : [units]), [units, heights]);
+
+  // Phones: the A4 pages shrink to the screen width (like a PDF viewer) instead
+  // of being cut off - CSS reads --report-zoom (screen only, never print).
+  useEffect(() => {
+    const fit = () => {
+      const a4 = 794; // 210 mm in CSS pixels
+      document.documentElement.style.setProperty('--report-zoom', String(Math.min(1, (window.innerWidth - 20) / a4)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
 
   if (error) return <div className="card"><p className="error-text">{error}</p></div>;
   if (!report) return <p>Loading…</p>;
@@ -499,6 +569,14 @@ export default function LabReport({ publicToken } = {}) {
           <input type="checkbox" style={{ width: 'auto' }} checked={includeHeader} onChange={(e) => setIncludeHeader(e.target.checked)} />
           Include letterhead/logo header
         </label>
+        <div role="radiogroup" aria-label="Report layout" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {[['department', 'Department-wise'], ['test', 'Test-wise']].map(([value, label]) => (
+            <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 0, fontWeight: 'normal' }}>
+              <input type="radio" name="reportLayout" style={{ width: 'auto' }} value={value} checked={layout === value} onChange={() => setLayout(value)} />
+              {label}
+            </label>
+          ))}
+        </div>
         {/* Always offered; ticking it adds the trend for the parameters the
             lab ticked "Trend" for in Test Parameters. */}
         {!publicToken && (
@@ -514,16 +592,32 @@ export default function LabReport({ publicToken } = {}) {
         )}
         <div className="report-toolbar-actions">
           {!publicToken && <ShareButton apiPath={`/report-view/bills/${billId}/report/share`} />}
+          {/* The server-made PDF (the one sent on WhatsApp/email) - opened by the
+              report's own random token, so it works on the patient's link too. */}
+          {report.reportToken && (
+            <a
+              className="button secondary"
+              href={`${api.defaults.baseURL}/public/reports/${report.reportToken}/pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ display: 'inline-flex', alignItems: 'center', padding: '8px 14px', borderRadius: 8, border: '1px solid #cbd5e1', textDecoration: 'none', color: '#0f172a', fontWeight: 600, fontSize: 14 }}
+            >
+              Download PDF
+            </a>
+          )}
           <button onClick={() => window.print()}>Print Report</button>
         </div>
       </div>
 
-      {/* On screen: one continuous sheet. */}
-      <div className={`report-sheet report-screen-only${pageClass}`} style={pageStyle}>
-        {pageBackground}
-        {header}
-        <UnitRun units={units} />
-      </div>
+      {/* On screen: one continuous sheet - unless the letterhead is a full A4
+          page. Its footer artwork would then land in the middle of a long
+          report, so the screen shows the real A4 pages instead (below). */}
+      {!pageLetterhead && (
+        <div className="report-sheet report-screen-only">
+          {header}
+          <UnitRun units={units} />
+        </div>
+      )}
 
       {/* The report prints on A4 - set only while this page is open, so bills
           and other printouts keep the printer's own paper size. */}
@@ -531,7 +625,7 @@ export default function LabReport({ publicToken } = {}) {
 
       {/* Printed: real A4 pages, each starting with the same letterhead +
           patient details as page 1. */}
-      <div className="report-print-pages">
+      <div className={`report-print-pages${pageLetterhead ? ' report-screen-paged' : ''}`}>
         {pages.map((pageUnits, i) => (
           <div className={`report-print-page${pageClass}`} style={pageStyle} key={i}>
             {pageBackground}
@@ -551,7 +645,7 @@ export default function LabReport({ publicToken } = {}) {
         <div className={`report-print-page report-measure-body${pageClass}`} style={pageStyle}><div data-probe="body" style={{ height: '100%' }} /></div>
         <div className="report-print-page" style={{ height: 'auto' }}>
           <div className="report-test-block" data-probe="title"><h4 className="report-test-title">Title (contd.)</h4></div>
-          <table className="report-param-table"><thead data-probe="thead"><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Bio. Ref. Interval</th></tr></thead></table>
+          <table className="report-param-table"><thead data-probe="thead"><tr><th>Parameter</th><th>Result</th><th>Bio. Ref. Interval</th><th>Method</th></tr></thead></table>
           {units.map((u) => {
             if (u.kind === 'title') {
               return <div key={u.key} data-unit={u.key} className="report-test-block"><h4 className="report-test-title">{u.title}</h4></div>;

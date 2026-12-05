@@ -13,11 +13,11 @@ function GenderSelect({ value, onChange, disabled }) {
 }
 
 /**
- * Chief Admin: the Patient Title list (Mr., Mrs., Baby ...) offered in every
- * client's billing screen and printed before the patient's name on bills
+ * The lab's own Patient Title list (Mr., Mrs., Baby ...) offered in its
+ * billing screen and printed before the patient's name on bills
  * and lab reports.
  */
-export default function PatientTitles() {
+export default function PatientTitles({ base = '/masters', central = false }) {
   const [titles, setTitles] = useState([]);
   const [name, setName] = useState('');
   const [gender, setGender] = useState(null);
@@ -27,10 +27,23 @@ export default function PatientTitles() {
   const [saving, setSaving] = useState(false);
 
   async function load() {
-    const { data } = await api.get('/admin/masters/patient-titles');
+    const { data } = await api.get(`${base}/patient-titles`);
     setTitles(data);
   }
   useEffect(() => { load(); }, []);
+
+  // A new lab starts with no titles - one click adds the usual ones it lacks.
+  async function addCommon() {
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await api.post(`${base}/patient-titles/defaults`);
+      setMessage(data.added ? `${data.added} common title(s) added.` : 'All the common titles are already in the list.');
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not add the titles');
+    }
+  }
 
   async function handleAdd(e) {
     e.preventDefault();
@@ -39,8 +52,8 @@ export default function PatientTitles() {
     setMessage('');
     setSaving(true);
     try {
-      const { data } = await api.post('/admin/masters/patient-titles', { name: name.trim(), gender });
-      setMessage(`"${data.name}" added - it now shows in every client's billing screen.`);
+      const { data } = await api.post(`${base}/patient-titles`, { name: name.trim(), gender });
+      setMessage(`"${data.name}" added - it now shows in the billing screen.`);
       setName('');
       setGender(null);
       await load();
@@ -57,7 +70,7 @@ export default function PatientTitles() {
     setMessage('');
     setSavingId(t.id);
     try {
-      await api.put(`/admin/masters/patient-titles/${t.id}`, { gender: newGender });
+      await api.put(`${base}/patient-titles/${t.id}`, { gender: newGender });
       setMessage(`"${t.name}" now selects ${newGender || 'no gender'} in billing.`);
       await load();
     } catch (err) {
@@ -72,7 +85,7 @@ export default function PatientTitles() {
     setError('');
     setMessage('');
     try {
-      await api.delete(`/admin/masters/patient-titles/${t.id}`);
+      await api.delete(`${base}/patient-titles/${t.id}`);
       await load();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to delete title');
@@ -84,7 +97,7 @@ export default function PatientTitles() {
       <div className="card">
         <h3 style={{ margin: 0 }}>Patient Titles</h3>
         <p className="cell-sub" style={{ margin: '2px 0 12px' }}>
-          Offered in the Title dropdown when billing a patient, for <strong>all clients</strong>, and printed
+          Offered in the Title dropdown when billing a patient, in this lab, and printed
           before the patient&apos;s name on bills and lab reports (e.g. &quot;Mr. Ravi Kumar&quot;). Picking a title in
           billing also selects its Gender automatically (e.g. Mrs. → Female); leave Gender empty for titles used for
           anyone, like Dr.
@@ -97,6 +110,7 @@ export default function PatientTitles() {
             <GenderSelect value={gender} onChange={setGender} />
           </label>
           <button type="submit" disabled={saving}>{saving ? 'Adding…' : 'Add Title'}</button>
+          <button type="button" className="secondary" onClick={addCommon}>{central ? 'Add common titles (Mr., Mrs., Ms. ...)' : 'Add titles from the central list (Mr., Mrs. ...)'}</button>
         </form>
         {error && <p className="error-text">{error}</p>}
         {message && <p className="success-text">{message}</p>}

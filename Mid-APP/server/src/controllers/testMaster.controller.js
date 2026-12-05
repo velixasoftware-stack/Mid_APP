@@ -18,11 +18,20 @@ const rangeGender = (g) => {
 };
 const AGE_UNIT_OPTIONS = ['Years', 'Months', 'Days'];
 
-// Chief Admin adds to the shared/universal catalog (clientId null, seen by
-// everyone) exactly as before; a client-side user's own parameter is scoped
-// to their client only and never shows up for anyone else.
+// Whose masters a request works on:
+// - a lab user: always their own lab;
+// - Chief Admin: the lab picked in the console (/admin/masters/labs/:labId),
+//   or the central master (null) at /admin/masters.
 function requesterClientId(req) {
-  return req.user?.type === 'CLIENT_USER' ? req.user.clientId : null;
+  if (req.user?.type === 'CLIENT_USER') return req.user.clientId;
+  return req.masterClientId ?? null;
+}
+
+// Every lab has its own Test Master: a test is found only within the
+// signed-in lab (another lab's test id gives "not found").
+function findOwnTest(req, id, options = {}) {
+  const clientId = requesterClientId(req);
+  return TestMaster.findOne({ ...options, where: { id: Number(id) || 0, clientId } });
 }
 
 // Parameter codes are always system-generated, never typed in - one uniform
@@ -119,18 +128,18 @@ async function setParameterTrend(req, res) {
 // GET /api/masters/groups        (client MASTER_MANAGER - read only, so a
 // client's own new test is filed under one of Chief Admin's groups)
 async function listTestGroups(req, res) {
-  return res.json(await allGroupNames());
+  return res.json(await allGroupNames(requesterClientId(req)));
 }
 
 // Every service group: the explicitly-created TestGroup rows plus any older
 // group name that only exists as a test's category (from before groups were
 // their own table) - the same merged list Chief Admin's Test Master shows.
 // Case-insensitive de-dupe, keeping the TestGroup spelling where both exist.
-async function allGroupNames() {
-  const groups = await TestGroup.findAll({ attributes: ['id', 'name'] });
+async function allGroupNames(clientId) {
+  const groups = await TestGroup.findAll({ where: { clientId }, attributes: ['id', 'name'] });
   const categories = await TestMaster.findAll({
     attributes: [[sequelize.fn('DISTINCT', sequelize.col('category')), 'category']],
-    where: { category: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } },
+    where: { clientId, category: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: '' }] } },
     raw: true,
   });
   const byKey = new Map();
@@ -147,36 +156,68 @@ async function createTestGroup(req, res) {
   const name = req.body.name?.trim();
   if (!name) return res.status(400).json({ message: 'Group name is required' });
 
-  const existing = await TestGroup.findOne({ where: { name: { [Op.iLike]: name } } });
+  const clientId = requesterClientId(req);
+  const existing = await TestGroup.findOne({ where: { clientId, name: { [Op.iLike]: name } } });
   if (existing) return res.status(200).json(existing); // resubmit-safe, same as parameter creation
 
-  const group = await TestGroup.create({ name });
+  const group = await TestGroup.create({ name, clientId });
   return res.status(201).json(group);
+}
+
+// Test codes for new tests: "TC" plus the next number after the highest "TC"
+// number in use (existing codes look like TC0153, TC81019). A client's new
+// test always gets one; Chief Admin gets one when it leaves the box empty.
+async function generateTestCode(clientId) {
+  const existing = await TestMaster.findAll({ where: { clientId }, attributes: ['testCode'] });
+  let maxN = 0;
+  for (const t of existing) {
+    const match = t.testCode?.match(/^TC(\d+)$/i);
+    if (match) maxN = Math.max(maxN, parseInt(match[1], 10));
+  }
+  let n = maxN + 1;
+  let code = `TC${String(n).padStart(4, '0')}`;
+  while (await TestMaster.findOne({ where: { clientId, testCode: code } })) {
+    n += 1;
+    code = `TC${String(n).padStart(4, '0')}`;
+  }
+  return code;
 }
 
 // POST /api/masters/tests
 async function createTest(req, res) {
-  const { testCode, testName, category, sampleType, interpretation, parameters } = req.body;
-  if (!testCode || !testName) {
-    return res.status(400).json({ message: 'testCode and testName are required' });
+  const { testName, category, sampleType, interpretation, parameters } = req.body;
+  if (!testName) {
+    return res.status(400).json({ message: 'Test Name is required' });
   }
+  const ownerId = requesterClientId(req);
+  // A lab may type its own test code (unique within the lab) or leave it to be generated.
+  const typedCode = String(req.body.testCode || '').trim();
+  const testCode = typedCode || await generateTestCode(ownerId);
   const testType = normalizeTestType(req.body.testType);
   if (testType === null) return res.status(400).json({ message: 'Test Type must be Regular, Fasting or Post Lunch' });
 
-  // A client's new test must be filed under one of Chief Admin's service
-  // groups (Chief Admin itself may still leave a test Uncategorized).
-  let groupName = category;
-  if (requesterClientId(req)) {
-    const wanted = category?.trim().toLowerCase();
-    const group = wanted && (await allGroupNames()).find((g) => g.name.toLowerCase() === wanted);
-    if (!group) return res.status(400).json({ message: 'Select a Service Group for the test' });
-    groupName = group.name;
+  // The test's service group: one of this lab's groups (matched ignoring
+  // case), or a new group created now. Blank = Uncategorized.
+  let groupName = category?.trim() || null;
+  if (groupName) {
+    const group = (await allGroupNames(ownerId)).find((g) => g.name.toLowerCase() === groupName.toLowerCase());
+    if (group) groupName = group.name;
+    else await TestGroup.create({ clientId: ownerId, name: groupName });
+  }
+  // A price is optional here (Masters & Pricing sends one; Test Master may set it later).
+  const clientPrice = req.body.price;
+  const hasPrice = clientPrice != null && clientPrice !== '';
+  if (hasPrice && (!Number.isFinite(Number(clientPrice)) || Number(clientPrice) < 0)) {
+    return res.status(400).json({ message: 'Enter a valid price for the new test (0 or more)' });
   }
 
-  const existing = await TestMaster.findOne({ where: { testCode } });
+  const existing = await TestMaster.findOne({ where: { clientId: ownerId, testCode } });
   if (existing) return res.status(409).json({ message: 'Test Code already exists' });
 
-  const test = await TestMaster.create({ testCode, testName, category: groupName, sampleType, testType: testType || 'REGULAR', interpretation });
+  const test = await TestMaster.create({ clientId: ownerId, testCode, testName, category: groupName, sampleType, testType: testType || 'REGULAR', interpretation });
+  if (hasPrice && ownerId) {
+    await ClientTestPrice.create({ clientId: ownerId, testId: test.id, price: Number(clientPrice) });
+  }
 
   if (Array.isArray(parameters)) {
     const clientId = requesterClientId(req);
@@ -207,12 +248,14 @@ async function createTest(req, res) {
 // nothing else in the app needs to know about the distinction.
 async function listTests(req, res) {
   const clientId = requesterClientId(req);
-  const paramWhere = clientId ? { active: true, [Op.or]: [{ clientId: null }, { clientId }] } : { active: true, clientId: null };
-
+  const paramWhere = { active: true, clientId };
   const tests = await TestMaster.findAll({
+    where: { clientId },
     include: [
       // Ranges are attached below per clinic (applyClientRanges), not included here.
-      { model: ParameterMaster, where: paramWhere, required: false },
+      // separate: own parameters in their own query - joined with the assigned
+      // parameters below, every test row multiplied out (5s+ for ~800 tests).
+      { model: ParameterMaster, where: paramWhere, required: false, separate: true },
       { model: ParameterMaster, as: 'AssignedParameters', where: paramWhere, required: false, through: { attributes: [] } },
     ],
     order: [['testCode', 'ASC']],
@@ -273,7 +316,7 @@ async function listTests(req, res) {
 async function setClientSpecimen(req, res) {
   const clientId = requesterClientId(req);
   if (!clientId) return res.status(403).json({ message: 'Only a client can set its own specimen' });
-  const test = await TestMaster.findByPk(req.params.testId, { attributes: ['id', 'sampleType'] });
+  const test = await findOwnTest(req, req.params.testId, { attributes: ['id', 'sampleType'] });
   if (!test) return res.status(404).json({ message: 'Test not found' });
   const sampleType = req.body.sampleType?.toString().trim() || '';
   if (sampleType.length > 100) return res.status(400).json({ message: 'Specimen cannot be more than 100 characters' });
@@ -290,15 +333,13 @@ async function setClientSpecimen(req, res) {
 
 // PUT /api/masters/tests/:id
 async function updateTest(req, res) {
-  const test = await TestMaster.findByPk(req.params.id);
+  const test = await findOwnTest(req, req.params.id);
   if (!test) return res.status(404).json({ message: 'Test not found' });
   const { testName, category, sampleType, interpretation } = req.body;
   const testType = normalizeTestType(req.body.testType);
   if (testType === null) return res.status(400).json({ message: 'Test Type must be Regular, Fasting or Post Lunch' });
-  // Test Master's own active flag switches the test off for every client, so
-  // only Chief Admin may change it - a client switches a test off for itself
-  // only, via its price row (see clientTestPrice.setPriceStatus).
-  const active = requesterClientId(req) ? undefined : req.body.active;
+  // The test belongs to this lab alone, so the lab may switch it off itself.
+  const active = typeof req.body.active === 'boolean' ? req.body.active : undefined;
   await test.update({
     testName: testName ?? test.testName,
     category: category !== undefined ? category : test.category,
@@ -349,7 +390,7 @@ function deleteBlockReason(usage) {
 
 // GET /api/admin/masters/tests/:id/usage  (Chief Admin only)
 async function testUsage(req, res) {
-  const test = await TestMaster.findByPk(req.params.id);
+  const test = await findOwnTest(req, req.params.id);
   if (!test) return res.status(404).json({ message: 'Test not found' });
   const { ownParamIds, ...usage } = await collectTestUsage(test);
   const blockedReason = deleteBlockReason(usage);
@@ -363,7 +404,7 @@ async function testUsage(req, res) {
 // the test has patient history (bills/results) - that must stay printable,
 // so such a test is switched Inactive instead.
 async function deleteTest(req, res) {
-  const test = await TestMaster.findByPk(req.params.id);
+  const test = await findOwnTest(req, req.params.id);
   if (!test) return res.status(404).json({ message: 'Test not found' });
   const usage = await collectTestUsage(test);
   const blocked = deleteBlockReason(usage);
@@ -383,7 +424,7 @@ async function bulkTestAction(req, res) {
   if (!['activate', 'deactivate', 'delete'].includes(action)) return res.status(400).json({ message: 'action must be activate, deactivate or delete' });
   if (ids.length === 0) return res.status(400).json({ message: 'Select at least one test' });
 
-  const tests = await TestMaster.findAll({ where: { id: ids } });
+  const tests = await TestMaster.findAll({ where: { id: ids, clientId: requesterClientId(req) } });
   if (action !== 'delete') {
     await TestMaster.update({ active: action === 'activate' }, { where: { id: tests.map((t) => t.id) } });
     return res.json({ done: tests.length, skipped: [] });
@@ -430,7 +471,7 @@ async function destroyTestWithMasterData(test, usage) {
 // below. normalRanges is optional - a parameter can be created with just a
 // default range and have age/gender rules added to it later.
 async function addParameter(req, res) {
-  const test = await TestMaster.findByPk(req.params.testId);
+  const test = await findOwnTest(req, req.params.testId);
   if (!test) return res.status(404).json({ message: 'Test not found' });
 
   const { parameterName, unit, method, normalRangeLow, normalRangeHigh, description, isInterpretation, normalRanges } = req.body;
@@ -514,7 +555,7 @@ async function addParameter(req, res) {
 // it. Idempotent: assigning the same parameter twice, or a parameter that's
 // already this test's own, is a harmless no-op.
 async function assignParameter(req, res) {
-  const test = await TestMaster.findByPk(req.params.testId);
+  const test = await findOwnTest(req, req.params.testId);
   if (!test) return res.status(404).json({ message: 'Test not found' });
 
   const parameter = await ParameterMaster.findByPk(req.params.parameterId, { include: [ParameterNormalRange] });
@@ -523,7 +564,7 @@ async function assignParameter(req, res) {
   // A client may only assign a universal parameter or one of its own - never
   // another client's private parameter.
   const clientId = requesterClientId(req);
-  if (clientId && parameter.clientId && parameter.clientId !== clientId) {
+  if (parameter.clientId !== clientId) {
     return res.status(403).json({ message: 'You cannot assign another client\'s parameter' });
   }
 
@@ -543,7 +584,7 @@ async function assignParameter(req, res) {
 // the first id gets sequence 1, the next 2, and so on. Used for result entry
 // and the printed report.
 async function reorderParameters(req, res) {
-  const test = await TestMaster.findByPk(req.params.testId);
+  const test = await findOwnTest(req, req.params.testId);
   if (!test) return res.status(404).json({ message: 'Test not found' });
   const ids = Array.isArray(req.body.parameterIds) ? req.body.parameterIds.map(Number).filter(Boolean) : [];
   if (ids.length === 0) return res.status(400).json({ message: 'parameterIds is required' });
@@ -570,7 +611,7 @@ async function reorderParameters(req, res) {
 
 // Loads a parameter that belongs to (or is assigned to) a test, or explains why not.
 async function findTestParameter(req) {
-  const test = await TestMaster.findByPk(req.params.testId);
+  const test = await findOwnTest(req, req.params.testId);
   if (!test) return { status: 404, message: 'Test not found' };
   const parameter = await ParameterMaster.findByPk(req.params.parameterId);
   if (!parameter) return { status: 404, message: 'Parameter not found' };
@@ -629,15 +670,10 @@ async function removeParameter(req, res) {
 }
 
 // POST /api/test-config/tests/:testId/parameters/:parameterId/restore
-// Brings back a universal parameter this clinic removed from a test for itself.
+// A client can no longer bring back a parameter it removed - only Chief Admin
+// can (Chief Admin > Removed Parameters, see removedParameters.controller.js).
 async function restoreHiddenParameter(req, res) {
-  const clientId = requesterClientId(req);
-  if (!clientId) return res.status(400).json({ message: 'Only a client can restore its own removed parameters' });
-  const removed = await ClientHiddenParameter.destroy({
-    where: { clientId, testId: req.params.testId, parameterId: req.params.parameterId },
-  });
-  if (!removed) return res.status(404).json({ message: 'That parameter is not removed for your lab' });
-  return res.json({ message: 'Parameter restored to this test' });
+  return res.status(403).json({ message: 'Removed parameters can only be restored by Chief Admin' });
 }
 
 // PUT /api/{admin/masters|masters|test-config}/parameters/:parameterId
@@ -721,7 +757,11 @@ async function addNormalRange(req, res) {
   const rowClientId = clientId && parameter.clientId == null ? clientId : null;
   if (rowClientId) await ensureClientOverride(rowClientId, parameter);
 
-  const { ageMin, ageMax, ageUnit, ageMaxUnit, normalRangeLow, normalRangeHigh } = req.body;
+  const { ageMin, ageMax, ageUnit, ageMaxUnit } = req.body;
+  // Stored as text; a number from a caller is turned into text first.
+  const asText = (v) => (v == null || String(v).trim() === '' ? null : String(v).trim());
+  const normalRangeLow = asText(req.body.normalRangeLow);
+  const normalRangeHigh = asText(req.body.normalRangeHigh);
   const gender = rangeGender(req.body.gender);
   const rangeText = req.body.rangeText?.toString().trim() || null;
   if (ageMaxUnit && !AGE_UNIT_OPTIONS.includes(ageMaxUnit)) {
@@ -873,9 +913,10 @@ async function deleteNormalRange(req, res) {
 async function downloadTemplate(req, res) {
   // Chief-Admin-only endpoint - the export covers just the universal catalog,
   // never a client's own private parameters.
+  // This lab's own tests and parameters (a parameter's own range rows have clientId null).
   const tests = await TestMaster.findAll({
-    // Only the shared ranges - never a clinic's private copy.
-    include: [{ model: ParameterMaster, where: { clientId: null, active: true }, required: false, include: [{ model: ParameterNormalRange, where: { clientId: null }, required: false }] }],
+    where: { clientId: requesterClientId(req) },
+    include: [{ model: ParameterMaster, where: { clientId: requesterClientId(req), active: true }, required: false, include: [{ model: ParameterNormalRange, where: { clientId: null }, required: false }] }],
     order: [['testCode', 'ASC']],
   });
 
@@ -1028,11 +1069,11 @@ function parseUploadRows(buffer) {
   });
 }
 
-// Loads the universal (clientId null) parameters of the given tests.
-async function loadUniversalParams(testIds, attributes, transaction) {
+// Loads this lab's own parameters of the given tests.
+async function loadClientParams(clientId, testIds, attributes, transaction) {
   const params = [];
   for (const ids of chunk(testIds, DB_BATCH)) {
-    params.push(...await ParameterMaster.findAll({ where: { testId: ids, clientId: null }, attributes, transaction }));
+    params.push(...await ParameterMaster.findAll({ where: { testId: ids, clientId }, attributes, transaction }));
   }
   return params;
 }
@@ -1063,7 +1104,7 @@ async function previewUpload(req, res) {
   const codes = [...new Set(rows.map((r) => r.testCode).filter(Boolean))];
   const existingTests = [];
   for (const part of chunk(codes, DB_BATCH)) {
-    existingTests.push(...await TestMaster.findAll({ where: { testCode: part }, attributes: ['id', 'testCode'] }));
+    existingTests.push(...await TestMaster.findAll({ where: { clientId: requesterClientId(req), testCode: part }, attributes: ['id', 'testCode'] }));
   }
   const codeById = new Map(existingTests.map((t) => [t.id, t.testCode]));
   // Seeded from the database, then updated as rows are walked below - so a
@@ -1073,7 +1114,7 @@ async function previewUpload(req, res) {
   // creating ANOTHER new test/parameter too. Mirrors what commitUpload does
   // against the live database.
   const seenParamsByTestCode = new Map(existingTests.map((t) => [t.testCode, new Set()]));
-  const params = await loadUniversalParams([...codeById.keys()], ['testId', 'parameterName', 'active']);
+  const params = await loadClientParams(requesterClientId(req), [...codeById.keys()], ['testId', 'parameterName', 'active']);
   for (const p of params) {
     if (p.active) seenParamsByTestCode.get(codeById.get(p.testId)).add(p.parameterName.toLowerCase());
   }
@@ -1123,7 +1164,7 @@ async function previewUpload(req, res) {
 // Writes the valid rows in bulk: one lookup + one insert per DB_BATCH of
 // tests, parameters and range rules, instead of several queries per row -
 // a 100k-row sheet finishes in seconds-to-minutes rather than hours.
-async function commitRows(rows) {
+async function commitRows(clientId, rows) {
   const results = { testsCreated: 0, parametersAdded: 0, rangesAdded: 0, skipped: 0, errors: [] };
   const usable = [];
   for (const row of rows) {
@@ -1136,14 +1177,14 @@ async function commitRows(rows) {
     const testByCode = new Map();
     const codes = [...new Set(usable.map((r) => r.testCode))];
     for (const part of chunk(codes, DB_BATCH)) {
-      for (const t of await TestMaster.findAll({ where: { testCode: part }, attributes: ['id', 'testCode'], transaction })) {
+      for (const t of await TestMaster.findAll({ where: { clientId, testCode: part }, attributes: ['id', 'testCode'], transaction })) {
         testByCode.set(t.testCode, t);
       }
     }
     const newTests = new Map();
     for (const r of usable) {
       if (!testByCode.has(r.testCode) && !newTests.has(r.testCode)) {
-        newTests.set(r.testCode, { testCode: r.testCode, testName: r.testName, category: r.testCategory || null, sampleType: r.sampleType || null });
+        newTests.set(r.testCode, { clientId, testCode: r.testCode, testName: r.testName, category: r.testCategory || null, sampleType: r.sampleType || null });
       }
     }
     for (const part of chunk([...newTests.values()], DB_BATCH)) {
@@ -1155,7 +1196,7 @@ async function commitRows(rows) {
     const paramKey = (testId, name) => `${testId}\u0000${name}`;
     const paramByKey = new Map();
     const testIds = [...new Set(usable.map((r) => testByCode.get(r.testCode).id))];
-    const existingParams = await loadUniversalParams(testIds, ['id', 'testId', 'parameterName', 'isInterpretation'], transaction);
+    const existingParams = await loadClientParams(clientId, testIds, ['id', 'testId', 'parameterName', 'isInterpretation'], transaction);
     for (const p of existingParams) {
       const k = paramKey(p.testId, p.parameterName);
       if (!paramByKey.has(k)) paramByKey.set(k, p);
@@ -1176,7 +1217,7 @@ async function commitRows(rows) {
       const k = paramKey(testByCode.get(r.testCode).id, r.parameterName);
       if (!paramByKey.has(k) && !newParams.has(k)) {
         newParams.set(k, {
-          testId: testByCode.get(r.testCode).id, parameterName: r.parameterName, clientId: null,
+          testId: testByCode.get(r.testCode).id, parameterName: r.parameterName, clientId,
           parameterCode: `PARM${String(nextCode++).padStart(3, '0')}`,
           unit: r.unit, method: r.method, isInterpretation: !!r.isInterpretation,
           normalRangeLow: r.normalRangeLow, normalRangeHigh: r.normalRangeHigh,
@@ -1258,10 +1299,95 @@ async function commitUpload(req, res) {
     return res.status(400).json({ message: req.file ? 'The file has no valid rows' : 'rows array is required' });
   }
 
-  return res.json(await commitRows(rows));
+  return res.json(await commitRows(requesterClientId(req), rows));
+}
+
+// ---- central master -> a lab ------------------------------------------------
+
+/** The central master's active tests, marked with whether the lab already has one of that name. */
+async function listCentralTests(req, res) {
+  const clientId = requesterClientId(req);
+  if (!clientId) return res.status(400).json({ message: 'Pick a lab first' });
+  const [central, own] = await Promise.all([
+    TestMaster.findAll({
+      where: { clientId: null, active: true },
+      attributes: ['id', 'testCode', 'testName', 'category', 'sampleType'],
+      include: [{ model: ParameterMaster, attributes: ['id'], where: { active: true, clientId: null }, required: false }],
+      order: [['category', 'ASC'], ['testName', 'ASC']],
+    }),
+    TestMaster.findAll({ where: { clientId }, attributes: ['testName'] }),
+  ]);
+  const have = new Set(own.map((t) => t.testName.trim().toLowerCase()));
+  return res.json(central.map((t) => ({
+    id: t.id, testCode: t.testCode, testName: t.testName, category: t.category, sampleType: t.sampleType,
+    parameterCount: (t.ParameterMasters || []).length, alreadyInLab: have.has(t.testName.trim().toLowerCase()),
+  })));
+}
+
+const PARAM_COPY_FIELDS = ['parameterName', 'unit', 'method', 'normalRangeLow', 'normalRangeHigh', 'normalRangeText',
+  'normalRangeTextMale', 'normalRangeTextFemale', 'description', 'isInterpretation', 'sequence'];
+const RANGE_COPY_FIELDS = ['gender', 'ageMin', 'ageMax', 'ageUnit', 'ageMaxUnit', 'normalRangeLow', 'normalRangeHigh', 'rangeText'];
+
+/**
+ * Copies central tests (with their parameters, ranges and printed range text)
+ * into a lab's own Test Master. The copies are the lab's to change; later
+ * central edits don't touch them. A test the lab already has (same name) is skipped.
+ */
+async function copyCentralTests(clientId, testIds) {
+  const ids = [...new Set((testIds || []).map(Number).filter(Boolean))];
+  const rangeInclude = { model: ParameterNormalRange, where: { clientId: null }, required: false };
+  const sources = await TestMaster.findAll({
+    where: { id: ids, clientId: null },
+    include: [
+      { model: ParameterMaster, where: { active: true }, required: false, separate: true, include: [rangeInclude] },
+      { model: ParameterMaster, as: 'AssignedParameters', where: { active: true }, required: false, through: { attributes: [] }, include: [rangeInclude] },
+    ],
+  });
+  const have = new Set((await TestMaster.findAll({ where: { clientId }, attributes: ['testName'] })).map((t) => t.testName.trim().toLowerCase()));
+  const groups = await allGroupNames(clientId);
+  const copied = [];
+  const skipped = [];
+  for (const src of sources) {
+    if (have.has(src.testName.trim().toLowerCase())) { skipped.push(src.testName); continue; }
+    let category = src.category || null;
+    if (category) {
+      const g = groups.find((x) => x.name.toLowerCase() === category.toLowerCase());
+      if (g) category = g.name;
+      else { await TestGroup.create({ clientId, name: category }); groups.push({ name: category }); }
+    }
+    const codeTaken = await TestMaster.findOne({ where: { clientId, testCode: src.testCode }, attributes: ['id'] });
+    const test = await TestMaster.create({
+      clientId, testCode: codeTaken ? await generateTestCode(clientId) : src.testCode, testName: src.testName, category,
+      sampleType: src.sampleType, testType: src.testType || 'REGULAR', interpretation: src.interpretation,
+    });
+    const params = sortParameters([...(src.ParameterMasters || []), ...(src.AssignedParameters || [])]);
+    for (const p of params) {
+      const copy = await ParameterMaster.create({
+        ...Object.fromEntries(PARAM_COPY_FIELDS.map((k) => [k, p[k]])),
+        testId: test.id, clientId, parameterCode: await generateParameterCode(),
+      });
+      const ranges = (p.ParameterNormalRanges || []).map((r) => ({
+        ...Object.fromEntries(RANGE_COPY_FIELDS.map((k) => [k, r[k]])), parameterId: copy.id, clientId: null,
+      }));
+      if (ranges.length) await ParameterNormalRange.bulkCreate(ranges);
+    }
+    have.add(src.testName.trim().toLowerCase());
+    copied.push(src.testName);
+  }
+  return { copied, skipped };
+}
+
+// POST .../central-tests/copy  { testIds: [...] }
+async function copyFromCentral(req, res) {
+  const clientId = requesterClientId(req);
+  if (!clientId) return res.status(400).json({ message: 'Pick a lab first' });
+  if (!Array.isArray(req.body.testIds) || req.body.testIds.length === 0) return res.status(400).json({ message: 'Select at least one test' });
+  const result = await copyCentralTests(clientId, req.body.testIds);
+  return res.json({ ...result, message: `${result.copied.length} test(s) copied${result.skipped.length ? `, ${result.skipped.length} already in the lab` : ''}` });
 }
 
 module.exports = {
+  listCentralTests, copyFromCentral, copyCentralTests,
   createTest, listTests, updateTest, setClientSpecimen, testUsage, deleteTest, bulkTestAction, addParameter, assignParameter, addNormalRange, deleteNormalRange, updateNormalRange, reorderParameters, setParameterSequence, removeParameter, restoreHiddenParameter, updateParameterDetails,
   downloadTemplate, previewUpload, commitUpload, listTestGroups, createTestGroup, setParameterTrend, setNormalRangeText, resetParameterRanges,
 };

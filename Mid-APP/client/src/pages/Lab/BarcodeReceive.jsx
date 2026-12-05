@@ -1,0 +1,158 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import api from '../../api/client';
+import { isMobileApp, scanBarcodeInApp } from '../../utils/nativeApp';
+
+/**
+ * Barcode Received (clients using the receive step): scan each collected
+ * sample's barcode as it arrives at the lab. A scanner types the barcode and
+ * presses Enter, so the box stays focused for the next one. Received samples
+ * move on to Result Entry.
+ */
+export default function BarcodeReceive() {
+  const [enabled, setEnabled] = useState(null);
+  const [pending, setPending] = useState([]); // collected, not yet received
+  const [scan, setScan] = useState('');
+  const [log, setLog] = useState([]); // this session's scans, newest first
+  const [selected, setSelected] = useState(() => new Set());
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef(null);
+
+  async function load() {
+    const { data } = await api.get('/lab/samples', { params: { status: 'COLLECTED' } });
+    setPending(data.filter((s) => s.BillItem?.status !== 'CANCELLED'));
+  }
+  useEffect(() => {
+    api.get('/billing-settings').then((r) => setEnabled(!!r.data.requireBarcodeReceive)).catch(() => setEnabled(false));
+    load();
+  }, []);
+
+  async function receive(body) {
+    setBusy(true);
+    try {
+      const { data } = await api.post('/lab/receive', body);
+      setLog((prev) => [...data.results.map((r) => ({ ...r, at: new Date() })), ...prev].slice(0, 200));
+      setSelected(new Set());
+      await load();
+    } catch (err) {
+      setLog((prev) => [{ barcode: body.barcodes?.[0] || '', ok: false, message: err.response?.data?.message || 'Could not receive', at: new Date() }, ...prev]);
+    } finally {
+      setBusy(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  function onScan(e) {
+    e.preventDefault();
+    const code = scan.trim();
+    if (!code) return;
+    setScan('');
+    receive({ barcodes: [code] });
+  }
+
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return pending.filter((s) => {
+      const bill = s.BillItem?.Bill;
+      return !q || `${s.barcode} ${bill?.billNo} ${bill?.Patient?.name} ${bill?.Patient?.umr} ${s.BillItem?.TestMaster?.testName}`.toLowerCase().includes(q);
+    });
+  }, [pending, search]);
+  const allShown = shown.length > 0 && shown.every((s) => selected.has(s.id));
+  const toggle = (id) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const okCount = log.filter((l) => l.ok).length;
+
+  if (enabled === false) {
+    return (
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Barcode Received</h3>
+        <p className="cell-sub">
+          This step is switched off for your lab - samples go straight from collection to result entry. Your Admin/Manager can
+          switch it on under Orders → Settings (&quot;Barcode Received step&quot;).
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="card">
+        <h3 style={{ margin: 0 }}>Barcode Received</h3>
+        <p className="cell-sub" style={{ margin: '2px 0 12px' }}>
+          Scan each sample&apos;s barcode as it reaches the lab. Received samples move to Result Entry.
+        </p>
+        <form onSubmit={onScan} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', maxWidth: 560 }}>
+          <input
+            ref={inputRef}
+            autoFocus
+            value={scan}
+            onChange={(e) => setScan(e.target.value)}
+            placeholder="Scan or type barcode, then Enter"
+            style={{ flex: '1 1 280px', fontSize: 18, padding: '10px 12px', letterSpacing: 1 }}
+            disabled={busy && !scan}
+          />
+          <button type="submit" disabled={busy || !scan.trim()}>Receive</button>
+          {/* Mobile app: scan the tube with the phone camera. */}
+          {isMobileApp() && (
+            <button type="button" className="secondary" disabled={busy} onClick={async () => {
+              const code = (await scanBarcodeInApp().catch(() => '')).trim();
+              if (code) receive({ barcodes: [code] });
+            }}>📷 Scan</button>
+          )}
+        </form>
+        {log.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <div className="cell-sub" style={{ marginBottom: 4 }}>This session: <strong>{okCount}</strong> received</div>
+            <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+              {log.map((l, i) => (
+                <div key={`${l.barcode}-${i}`} style={{ display: 'flex', gap: 10, padding: '6px 10px', borderBottom: '1px solid #f1f5f9', background: l.ok ? '#f0fdf4' : (l.already ? '#f8fafc' : '#fef2f2'), fontSize: 13 }}>
+                  <strong style={{ minWidth: 110 }}>{l.barcode}</strong>
+                  <span style={{ flex: 1 }}>{[l.patientName, l.testName, l.billNo && `Bill ${l.billNo}`].filter(Boolean).join(' · ')}</span>
+                  <span style={{ color: l.ok ? '#166534' : (l.already ? '#64748b' : '#b91c1c'), fontWeight: 600 }}>{l.ok ? '✓ ' : ''}{l.message}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="masters-row" style={{ marginBottom: 8 }}>
+          <strong style={{ alignSelf: 'center' }}>Waiting to be received ({pending.length})</strong>
+          <input className="masters-search" placeholder="Search patient, bill, barcode, test…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, fontWeight: 'normal', whiteSpace: 'nowrap' }}>
+            <input type="checkbox" style={{ width: 16, height: 16 }} checked={allShown} disabled={shown.length === 0}
+              onChange={() => setSelected((p) => { const n = new Set(p); shown.forEach((s) => (allShown ? n.delete(s.id) : n.add(s.id))); return n; })} />
+            Select all shown
+          </label>
+          <button type="button" disabled={busy || selected.size === 0} onClick={() => receive({ sampleIds: [...selected] })}>
+            Mark {selected.size || ''} received
+          </button>
+        </div>
+        <div className="masters-table-wrap">
+          <table className="orders-table">
+            <thead><tr><th style={{ width: 30 }} /><th>Barcode</th><th>Patient</th><th>Test</th><th>Bill</th><th>Collected</th></tr></thead>
+            <tbody>
+              {shown.map((s) => {
+                const bill = s.BillItem?.Bill;
+                return (
+                  <tr key={s.id}>
+                    <td><input type="checkbox" style={{ width: 16, height: 16 }} checked={selected.has(s.id)} onChange={() => toggle(s.id)} /></td>
+                    <td data-label="Barcode"><strong>{s.barcode}</strong></td>
+                    <td data-label="Patient">{bill?.Patient?.name}<div className="cell-sub">{bill?.Patient?.umr}</div></td>
+                    <td data-label="Test">{s.BillItem?.TestMaster?.testName}</td>
+                    <td data-label="Bill">{bill?.billNo}</td>
+                    <td data-label="Collected" className="cell-sub">
+                      {s.collectedAt ? new Date(s.collectedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—'}
+                      {s.collectedBy && <div>by {s.collectedBy}</div>}
+                    </td>
+                  </tr>
+                );
+              })}
+              {shown.length === 0 && <tr><td colSpan={6}>{pending.length ? 'No samples match.' : 'Nothing waiting - every collected sample has been received.'}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

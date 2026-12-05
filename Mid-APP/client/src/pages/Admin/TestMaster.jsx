@@ -3,6 +3,7 @@ import api from '../../api/client';
 import ParamOrder from '../../components/ParamOrder';
 import ParameterDetailsEditor from '../../components/ParameterDetailsEditor';
 import { Icon } from '../../components/Icons';
+import CopyFromCentral from '../../components/CopyFromCentral';
 import StatusSwitch from '../../components/StatusSwitch';
 import {
   blankRangeTexts, saveRangeTexts, RangeRow, RangeTextField, OldRangeTextNote,
@@ -50,14 +51,15 @@ function RangeMatrix({ param }) {
 
 const NO_PARAM = {};
 
-export default function Masters() {
+export default function Masters({ base = '/masters', central = false }) {
+  const [showCopy, setShowCopy] = useState(false);
   const [tests, setTests] = useState([]);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [selectedTestId, setSelectedTestId] = useState(null);
   const [error, setError] = useState('');
 
-  const [groups, setGroups] = useState([]); // Chief-Admin-created Test Groups
+  const [groups, setGroups] = useState([]); // this lab's Test Groups
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [savingGroup, setSavingGroup] = useState(false);
@@ -89,12 +91,12 @@ export default function Masters() {
   const [bulkError, setBulkError] = useState('');
 
   async function load() {
-    const { data } = await api.get('/admin/masters/tests');
+    const { data } = await api.get(`${base}/tests`);
     setTests(data);
     return { tests: data };
   }
   async function loadGroups() {
-    const { data } = await api.get('/admin/masters/groups');
+    const { data } = await api.get(`${base}/groups`);
     setGroups(data);
   }
   useEffect(() => { load(); loadGroups(); }, []);
@@ -126,7 +128,7 @@ export default function Masters() {
     setGroupError('');
     setSavingGroup(true);
     try {
-      const { data } = await api.post('/admin/masters/groups', { name: groupName.trim() });
+      const { data } = await api.post(`${base}/groups`, { name: groupName.trim() });
       await loadGroups();
       setShowGroupModal(false);
       // If the New Test modal is open, immediately assign the freshly-created group to it.
@@ -177,7 +179,7 @@ export default function Masters() {
     setError('');
     setSavingParam(true);
     try {
-      await api.post(`/admin/masters/tests/${selectedTestId}/parameters/${p.id}/assign`);
+      await api.post(`${base}/tests/${selectedTestId}/parameters/${p.id}/assign`);
       setShowParamModal(false);
       load();
     } catch (err) {
@@ -214,11 +216,11 @@ export default function Masters() {
         // testCode isn't editable here - changing it could break anything
         // elsewhere that already references this test by code.
         const { testCode, ...editable } = testForm;
-        await api.put(`/admin/masters/tests/${editingTestId}`, editable);
+        await api.put(`${base}/tests/${editingTestId}`, editable);
         setShowTestModal(false);
         await load();
       } else {
-        const { data } = await api.post('/admin/masters/tests', testForm);
+        const { data } = await api.post(`${base}/tests`, testForm);
         setShowTestModal(false);
         await load();
         setSelectedTestId(data.id);
@@ -250,7 +252,7 @@ export default function Masters() {
     }
     setSavingParam(true);
     try {
-      await api.post(`/admin/masters/tests/${selectedTestId}/parameters`, { ...paramForm, normalRanges });
+      await api.post(`${base}/tests/${selectedTestId}/parameters`, { ...paramForm, normalRanges });
       setShowParamModal(false);
       load();
     } catch (err) {
@@ -287,7 +289,7 @@ export default function Masters() {
     }
     setSavingRange(true);
     try {
-      await api.post(`/admin/masters/parameters/${manageParam.id}/ranges`, newRange);
+      await api.post(`${base}/parameters/${manageParam.id}/ranges`, newRange);
       setNewRange(emptyRangeRow());
       const data = await load();
       const freshTest = data.tests.find((t) => t.id === selectedTestId);
@@ -309,7 +311,7 @@ export default function Masters() {
   async function handleUpdateRange(rangeId, changes) {
     setRangeError('');
     try {
-      await api.put(`/admin/masters/parameters/${manageParam.id}/ranges/${rangeId}`, changes);
+      await api.put(`${base}/parameters/${manageParam.id}/ranges/${rangeId}`, changes);
       await refreshManageParam();
     } catch (err) {
       setRangeError(err.response?.data?.message || 'Failed to save the range');
@@ -320,7 +322,7 @@ export default function Masters() {
   async function handleClearOldRangeText() {
     setRangeError('');
     try {
-      await saveRangeTexts('/admin/masters', manageParam.id, { normalRangeText: '', normalRangeTextMale: '', normalRangeTextFemale: '' });
+      await saveRangeTexts(`${base}`, manageParam.id, { normalRangeText: '', normalRangeTextMale: '', normalRangeTextFemale: '' });
       await refreshManageParam();
     } catch (err) {
       setRangeError(err.response?.data?.message || 'Failed to clear the older printed text');
@@ -328,7 +330,7 @@ export default function Masters() {
   }
 
   async function handleDeleteRange(rangeId) {
-    await api.delete(`/admin/masters/parameters/${manageParam.id}/ranges/${rangeId}`);
+    await api.delete(`${base}/parameters/${manageParam.id}/ranges/${rangeId}`);
     const data = await load();
     const freshTest = data.tests.find((t) => t.id === selectedTestId);
     setManageParam((prev) => freshTest?.ParameterMasters?.find((p) => p.id === prev.id) || prev);
@@ -344,7 +346,7 @@ export default function Masters() {
     const formData = new FormData();
     formData.append('file', bulkFile);
     try {
-      const { data } = await api.post('/admin/masters/tests/upload/preview', formData, {
+      const { data } = await api.post(`${base}/tests/upload/preview`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       setBulkPreview(data);
@@ -364,7 +366,7 @@ export default function Masters() {
     const formData = new FormData();
     formData.append('file', bulkFile);
     try {
-      const { data } = await api.post('/admin/masters/tests/upload/commit', formData, {
+      const { data } = await api.post(`${base}/tests/upload/commit`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       setBulkMessage(
@@ -388,22 +390,22 @@ export default function Masters() {
 
 It will no longer appear on result entry. Reports already released keep their values.`)) return;
     try {
-      await api.delete(`/admin/masters/tests/${selectedTest.id}/parameters/${p.id}`);
+      await api.delete(`${base}/tests/${selectedTest.id}/parameters/${p.id}`);
       await load();
     } catch (err) {
       window.alert(err.response?.data?.message || 'Could not remove the parameter');
     }
   }
 
-  // Platform-wide switch: an inactive test disappears from every client's
+  // An inactive test disappears from this lab's
   // billing, but stays on old bills/reports and can be switched back on.
   async function toggleTestActive(test) {
     const turningOff = test.active !== false;
     if (!window.confirm(turningOff
-      ? `Mark "${test.testName}" Inactive?\n\nNo client will be able to bill it. Old bills and reports keep it, and you can make it Active again any time.`
-      : `Make "${test.testName}" Active again for all clients?`)) return;
+      ? `Mark "${test.testName}" Inactive?\n\nIt can no longer be billed. Old bills and reports keep it, and you can make it Active again any time.`
+      : `Make "${test.testName}" Active again?`)) return;
     try {
-      await api.put(`/admin/masters/tests/${test.id}`, { active: !turningOff });
+      await api.put(`${base}/tests/${test.id}`, { active: !turningOff });
       await load();
     } catch (err) {
       window.alert(err.response?.data?.message || 'Could not change the test status');
@@ -415,7 +417,7 @@ It will no longer appear on result entry. Reports already released keep their va
   async function deleteTest(test) {
     let usage;
     try {
-      ({ data: usage } = await api.get(`/admin/masters/tests/${test.id}/usage`));
+      ({ data: usage } = await api.get(`${base}/tests/${test.id}/usage`));
     } catch (err) {
       window.alert(err.response?.data?.message || 'Could not check where this test is used');
       return;
@@ -423,7 +425,7 @@ It will no longer appear on result entry. Reports already released keep their va
     if (!usage.canDelete) {
       if (test.active !== false && window.confirm(`${usage.blockedReason}\n\nMark "${test.testName}" Inactive now?`)) {
         try {
-          await api.put(`/admin/masters/tests/${test.id}`, { active: false });
+          await api.put(`${base}/tests/${test.id}`, { active: false });
           await load();
         } catch (err) {
           window.alert(err.response?.data?.message || 'Could not change the test status');
@@ -435,14 +437,14 @@ It will no longer appear on result entry. Reports already released keep their va
     }
     if (!window.confirm(`Permanently delete "${test.testName}" (${test.testCode})?
 
-This also removes, for every client:
+This also removes:
   • ${usage.parameters} parameter(s) and their normal ranges
-  • ${usage.clientPrices} client price(s), ${usage.shortNames} short name(s)
+  • ${usage.clientPrices} price(s), ${usage.shortNames} short name(s)
   • ${usage.payorPrices} payor price(s), ${usage.packages} package link(s)
 
 This cannot be undone.`)) return;
     try {
-      await api.delete(`/admin/masters/tests/${test.id}`);
+      await api.delete(`${base}/tests/${test.id}`);
       setSelectedTestId(null);
       await load();
     } catch (err) {
@@ -454,11 +456,15 @@ This cannot be undone.`)) return;
     <div>
       <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <span className="icon-badge" style={{ width: 40, height: 40 }}><Icon name="masters" size={20} /></span>
-        <div>
-          <h3 style={{ margin: 0 }}>Test Parameters</h3>
-          <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>Reference ranges by gender &amp; age</p>
+        <div style={{ flex: 1 }}>
+          <h3 style={{ margin: 0 }}>{central ? 'Central Test Master' : 'Test Parameters'}</h3>
+          <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
+            {central ? 'The master labs copy tests from. Changes here don\'t touch tests already copied into a lab.' : 'Reference ranges by gender & age'}
+          </p>
         </div>
+        {!central && <button type="button" className="secondary" onClick={() => setShowCopy(true)}>Copy from Central Master</button>}
       </div>
+      {showCopy && <CopyFromCentral base={base} onClose={() => setShowCopy(false)} onCopied={() => { load(); loadGroups(); }} />}
 
       {error && <p className="error-text">{error}</p>}
 
@@ -530,7 +536,7 @@ This cannot be undone.`)) return;
                 <tbody>
                   {(selectedTest.ParameterMasters || []).map((p) => (
                     <tr key={p.id}>
-                      <td><ParamOrder apiBase="/admin/masters" testId={selectedTest.id} param={p} onSaved={load} /></td>
+                      <td><ParamOrder apiBase={base} testId={selectedTest.id} param={p} onSaved={load} /></td>
                       <td>{p.parameterCode || '—'}</td>
                       <td>
                         {p.parameterName}
@@ -782,7 +788,7 @@ This cannot be undone.`)) return;
           <div className="modal-card" style={{ width: 800, maxWidth: 'calc(100vw - 32px)', textAlign: 'left' }} onClick={(e) => e.stopPropagation()}>
             <h2>Edit Parameter — {manageParam.parameterName}</h2>
             <ParameterDetailsEditor
-              apiBase="/admin/masters"
+              apiBase={base}
               param={manageParam}
               isClient={false}
               onSaved={async () => {
@@ -866,7 +872,7 @@ This cannot be undone.`)) return;
           free-text parameter (e.g. a Widal conclusion) — its range columns are ignored.
         </p>
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-          <button type="button" className="secondary" onClick={() => downloadFile('/admin/masters/tests/template', 'test-parameter-template.xlsx')}>
+          <button type="button" className="secondary" onClick={() => downloadFile(`${base}/tests/template`, 'test-parameter-template.xlsx')}>
             Download Template
           </button>
         </div>

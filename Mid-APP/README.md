@@ -1,73 +1,51 @@
-# HMS / LIMS Monthly Recharge Application
+# Velixa VLIMS
 
-Multi-client, role-based HMS/LIMS platform with a monthly subscription/recharge
-model, built per `HMS_LIMS_Monthly_Recharge_Application_Requirements.pdf`.
+Multi-lab LIMS. Built from the Velixa LIMS app (`D:\playwright\app`), with three changes:
 
-Stack: **Node.js + Express + PostgreSQL (Sequelize)** backend, **React + Vite**
-frontend, **Razorpay** for the monthly payment/recharge flow (runs in a
-built-in MOCK mode when no Razorpay keys are configured, so the full flow can
-be exercised without live credentials).
+1. **Each lab has its own URL.** `care.thevelixa.in` is the lab "care", and `mani.thevelixa.in` is the lab "mani". Staff sign in with a username and password only; there is no client code.
+2. **One database, separate data.** Every lab's rows carry its `clientId`. A lab sees only its own data, including its own masters (tests, parameters, groups, patient titles, prices, packages, payors). A new lab starts with empty masters.
+3. **Users and roles are created inside the lab.** The lab's ADMIN does this at Admin → Users and Admin → Roles & Screens. A lab can create its own roles, such as "Phlebotomist", and choose the screens each role can open.
 
-## 1. Prerequisites
+The Chief Admin login works at `/chief-admin/login` on any address. Chief Admin can also sign in on **any lab's URL** with their own credentials and work there as that lab's admin. This is how a new lab gets its first users and roles.
 
-- Node.js 18+
-- A PostgreSQL server (local install, Docker, or a hosted instance)
-
-## 2. Backend setup (`Mid-APP/server`)
+## Run locally
 
 ```
-cd Mid-APP/server
+cd velixa-vlims/server
 npm install
-copy .env.example .env      # then edit DB_* and JWT_SECRET
-npm run seed                 # creates roles, Chief Admin, a demo client + users
-npm run dev                  # starts the API on http://localhost:4000
-```
+copy .env.example .env     # set DB_* (Postgres on port 5433) and JWT_SECRET
+npm run seed               # roles, Chief Admin, and a "demo" lab with user admin / Admin@123
+npm run dev                # API on http://localhost:4200
 
-`npm run seed` prints the Chief Admin credentials and creates a demo client
-`DEMO001` with one user per role, all using password `Demo@123`:
-
-| Username        | Role           |
-|-----------------|----------------|
-| admin           | ADMIN          |
-| frontoffice     | FRONT_OFFICE   |
-| labuser         | LAB_USER       |
-| manager         | MANAGER        |
-| mastermanager   | MASTER_MANAGER |
-
-## 3. Frontend setup (`Mid-APP/client`)
-
-```
-cd Mid-APP/client
+cd velixa-vlims/client
 npm install
-npm run dev                  # starts the app on http://localhost:5173
+npm run dev                # http://localhost:5200
 ```
 
-The Vite dev server proxies `/api` to `http://localhost:4000`.
+- Chief Admin: http://localhost:5200/chief-admin/login
+- A lab: http://demo.localhost:5200 (or http://care.localhost:5200 once "care" exists). Browsers resolve `*.localhost` on their own.
+- If subdomains are not available, open http://localhost:5200/?lab=care once. The tab remembers the lab.
 
-## 4. Trying it out
+## How the lab is found
 
-1. Log in as Chief Admin (top toggle on the login page) to create clients and
-   users, or log in directly with the demo client `DEMO001`.
-2. As `mastermanager`, add tests/parameters and set client-wise prices (or
-   upload an Excel sheet with `TEST_CODE, TEST_NAME, PRICE` columns).
-3. Because the demo client's subscription starts `PENDING`, any client-user
-   login immediately shows the **Payment Pending** popup. Click **Pay Now** —
-   in MOCK mode (no Razorpay keys) a **Simulate Payment Success** button
-   completes the flow instantly and unlocks the app; with real keys it opens
-   the Razorpay checkout.
-4. As `frontoffice`: register a patient, generate a bill against configured
-   tests (this creates a barcoded sample per test).
-5. As `labuser`: collect the sample, enter results, verify, then release.
-6. As `manager`: view collection summary, outstanding amounts, lab summary,
-   test-wise revenue and day/month-wise transactions.
+- **Browser:** `client/src/utils/tenant.js` reads the subdomain from the address and sends it as the `X-Tenant` header.
+- **Server:** `server/src/utils/tenant.js` reads that header, or the Host header if the header is missing, and finds the client with that `subdomain`.
+- **Tokens:** a token belongs to one lab. `auth.middleware.js` refuses a care token used on the mani URL.
+- **Reserved names:** `www`, `admin`, `api`, `app`, `lims` and others cannot be used as a lab subdomain. `lims` is the existing live app.
 
-## 5. Notes on the payment/subscription business rule
+## Access control
 
-- `client.paymentStatus` is the source of truth checked by
-  `requireActiveSubscription` middleware on every protected client-user route
-  — enforced server-side, not just hidden in the UI.
-- Razorpay's **webhook** (`POST /api/payments/webhook`) is the authoritative
-  confirmation path; the frontend `verify` callback is a fast-path UX
-  convenience but both update the same records idempotently.
-- A daily job (`expireOverdueSubscriptions`, also run once at boot) flips
-  `PENDING` subscriptions past their due date to `EXPIRED`.
+Server routes check **screens**, not role names: `requireScreen(...)` in `middleware/role.middleware.js`.
+
+A user's screens are:
+
+- the effective screens of their built-in roles (FRONT_OFFICE, LAB_USER, MANAGER, MASTER_MANAGER), plus
+- the screens of the lab's own roles (`role_master` rows with that lab's `clientId`).
+
+ADMIN can open everything.
+
+## Deploying (not set up yet)
+
+- **DNS:** add a wildcard record `*.thevelixa.in` that points to the web host.
+- **API:** set `TENANT_BASE_DOMAIN=thevelixa.in`. CORS already allows every https subdomain of it.
+- **Separation:** the deploy files that pointed at the live app were removed on purpose. This project needs its own database and its own services.

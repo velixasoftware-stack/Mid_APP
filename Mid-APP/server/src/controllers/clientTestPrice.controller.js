@@ -72,6 +72,8 @@ async function setPrice(req, res) {
     return result.error ? res.status(400).json({ message: result.error }) : res.json(result.record);
   }
   if (!testId || price == null) return res.status(400).json({ message: 'testId and price are required' });
+  // Only one of this lab's own tests.
+  if (!(await TestMaster.count({ where: { id: Number(testId) || 0, clientId } }))) return res.status(404).json({ message: 'Test not found' });
   if (location) {
     const result = await setLocationPrice(location, clientId, testId, price);
     return result.error ? res.status(400).json({ message: result.error }) : res.json(result.record);
@@ -92,7 +94,7 @@ async function downloadTemplate(req, res) {
   const { location, error } = await priceLocation(req, req.query.locationId);
   if (error) return res.status(400).json({ message: error });
   const [tests, prices, own] = await Promise.all([
-    TestMaster.findAll({ where: { active: true }, order: [['testCode', 'ASC']] }),
+    TestMaster.findAll({ where: { clientId, active: true }, order: [['testCode', 'ASC']] }),
     ClientTestPrice.findAll({ where: { clientId } }),
     location ? ClientLocationTestPrice.findAll({ where: { locationId: location.id } }) : [],
   ]);
@@ -125,18 +127,26 @@ async function previewUpload(req, res) {
   const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+  if (rows.length === 0) return res.status(400).json({ message: 'The file has no rows - fill in TEST_CODE and PRICE under the header row' });
+  const clientId = resolveClientId(req);
+  if ((await TestMaster.count({ where: { clientId } })) === 0) {
+    return res.status(400).json({ message: 'No tests in your Test Master yet - add tests before uploading prices' });
+  }
 
   const testCodes = [...new Set(rows.map((r) => String(r.TEST_CODE || '').trim()).filter(Boolean))];
-  const tests = await TestMaster.findAll({ where: { testCode: testCodes } });
+  const tests = await TestMaster.findAll({ where: { clientId, testCode: testCodes } });
   const testByCode = new Map(tests.map((t) => [t.testCode, t]));
 
   const preview = rows.map((r, idx) => {
     const testCode = String(r.TEST_CODE || '').trim();
-    const price = Number(r.PRICE);
+    // A blank PRICE is "no change", not ₹0 - so a template with only some prices filled is safe.
+    const priceText = String(r.PRICE ?? '').trim();
+    const price = priceText === '' ? null : Number(priceText);
     const errors = [];
     if (!testCode) errors.push('TEST_CODE is missing');
     else if (!testByCode.has(testCode)) errors.push(`Unknown TEST_CODE: ${testCode}`);
-    if (Number.isNaN(price) || price < 0) errors.push('PRICE is invalid');
+    if (price === null) errors.push('PRICE is empty - skipped');
+    else if (Number.isNaN(price) || price < 0) errors.push('PRICE is invalid');
 
     return {
       row: idx + 2, // account for header row
@@ -171,8 +181,8 @@ async function commitUpload(req, res) {
 
   const results = { success: [], errors: [] };
   for (const row of rows) {
-    const test = await TestMaster.findOne({ where: { testCode: row.testCode } });
-    if (!test || Number.isNaN(Number(row.price))) {
+    const test = await TestMaster.findOne({ where: { clientId, testCode: row.testCode } });
+    if (!test || row.price === null || row.price === '' || Number.isNaN(Number(row.price)) || Number(row.price) < 0) {
       results.errors.push({ testCode: row.testCode, reason: 'Invalid test code or price' });
       continue;
     }

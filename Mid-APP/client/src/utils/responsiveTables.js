@@ -5,7 +5,7 @@
 //
 // Opt-outs: the result-entry table, remarks tables and the printed report
 // keep their own layouts; any table can also opt out with class="no-stack".
-const SKIP = '.result-table, .remarks-table, .no-stack, .report-sheet table';
+const SKIP = '.result-table, .remarks-table, .no-stack, .report-sheet table, .report-print-page table, .report-measure table';
 
 function labelTable(table) {
   if (table.matches(SKIP)) return;

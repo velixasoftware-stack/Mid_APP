@@ -1,0 +1,237 @@
+/* Login page (Velixa HMS / LIMS design). Classes are prefixed vl- so they
+   don't collide with the app's global styles. */
+.vl-login {
+  min-height: 100vh;
+  display: flex;
+  background: #f4f8fd;
+  font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+}
+
+.vl-hero {
+  flex: 1 1 55%;
+  background: #eef4fb url('/login-hero.png') no-repeat left center / cover;
+  min-height: 100vh;
+}
+
+.vl-side {
+  flex: 1 1 45%;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 24px;
+  background: linear-gradient(160deg, #f7fbff 0%, #e9f1fb 100%);
+}
+
+/* Blue / green swooshes behind the card */
+.vl-wave {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.vl-wave-1 {
+  width: 900px; height: 420px;
+  right: -260px; bottom: -300px;
+  background: linear-gradient(90deg, #1e4fd8, #2f80ed);
+  transform: rotate(-12deg);
+}
+.vl-wave-2 {
+  width: 900px; height: 420px;
+  right: -320px; bottom: -280px;
+  background: linear-gradient(90deg, #7ac943, #3fb36b);
+  transform: rotate(-8deg);
+  opacity: 0.9;
+  z-index: 0;
+}
+.vl-wave-1 { z-index: 1; bottom: -320px; }
+
+.vl-card {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 460px;
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: 0 18px 50px rgba(20, 45, 100, 0.14);
+  padding: 34px 38px 22px;
+}
+
+.vl-logo { mix-blend-mode: multiply; display: block; height: 70px; margin: 0 auto 14px; }
+.vl-title { text-align: center; color: #0b2a6f; font-size: 26px; font-weight: 700; margin: 0; }
+.vl-sub { text-align: center; color: #5b6b85; font-size: 14px; margin: 6px 0 22px; }
+
+.vl-form { display: flex; flex-direction: column; gap: 14px; }
+.vl-field { display: block; margin: 0; }
+.vl-label { display: block; font-size: 13.5px; font-weight: 600; color: #1f2d4d; margin-bottom: 6px; }
+
+.vl-input {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #d5deeb;
+  border-radius: 10px;
+  padding: 0 12px;
+  height: 46px;
+  background: #fff;
+  color: #6b7a93;
+  transition: border-color .15s, box-shadow .15s;
+}
+.vl-input:focus-within { border-color: #2f6bea; box-shadow: 0 0 0 3px rgba(47, 107, 234, .12); }
+.vl-input input,
+.vl-input select {
+  flex: 1;
+  border: none !important;
+  outline: none;
+  box-shadow: none !important;
+  background: transparent;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  font-size: 14.5px;
+  color: #1f2d4d;
+  min-width: 0;
+}
+.vl-readonly { background: #f5f8fc; color: #1f2d4d; font-size: 14.5px; font-weight: 600; }
+.vl-readonly svg { color: #6b7a93; }
+
+.vl-eye {
+  background: none !important;
+  border: none;
+  padding: 4px;
+  color: #6b7a93;
+  cursor: pointer;
+  display: flex;
+  box-shadow: none;
+}
+
+.vl-row { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; }
+.vl-remember { display: flex; align-items: center; gap: 8px; color: #1f2d4d; cursor: pointer; margin: 0; font-weight: 400; }
+.vl-remember input { width: 16px; height: 16px; margin: 0; accent-color: #2f6bea; }
+.vl-link {
+  background: none !important;
+  border: none;
+  padding: 0;
+  color: #2f6bea;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+.vl-note { margin: -4px 0 0; font-size: 13px; color: #44516a; background: #eef4ff; border-radius: 8px; padding: 8px 10px; }
+
+.vl-alert {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 4px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 13.5px;
+}
+
+.vl-submit {
+  height: 48px;
+  margin-top: 4px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #1d4ed8, #2f80ed);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 18px rgba(29, 78, 216, .25);
+}
+.vl-submit:hover:not(:disabled) { filter: brightness(1.06); }
+.vl-submit:disabled { opacity: .7; cursor: default; }
+
+.vl-switch { text-align: center; margin: 16px 0 0; font-size: 13px; }
+.vl-switch a { color: #2f6bea; text-decoration: none; }
+
+.vl-badges {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #e6ecf4;
+}
+.vl-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #2f6bea;
+  text-align: center;
+  font-size: 11.5px;
+  padding: 0 4px;
+}
+.vl-badge + .vl-badge { border-left: 1px solid #e6ecf4; }
+.vl-badge span { color: #44516a; }
+
+@media (max-width: 960px) {
+  .vl-hero { display: none; }
+  .vl-side { flex-basis: 100%; }
+}
+@media (max-width: 480px) {
+  .vl-card { padding: 26px 20px 18px; }
+  .vl-badges { grid-template-columns: repeat(2, 1fr); row-gap: 12px; }
+  .vl-badge:nth-child(3) { border-left: none; }
+}
+
+/* Fit the whole page in the window: no page scroll. */
+html:has(.vl-login), body:has(.vl-login) { height: 100%; overflow: hidden; }
+.vl-login { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+.vl-hero { min-height: 0; height: 100%; }
+.vl-side { height: 100%; padding: 16px 24px; }
+.vl-card { max-height: 100%; }
+
+/* Shorter windows: tighten the card so it still fits. */
+@media (max-height: 780px) {
+  .vl-card { padding: 22px 32px 14px; }
+  .vl-logo { height: 54px; margin-bottom: 8px; }
+  .vl-title { font-size: 22px; }
+  .vl-sub { margin: 4px 0 14px; font-size: 13px; }
+  .vl-form { gap: 10px; }
+  .vl-label { margin-bottom: 4px; font-size: 13px; }
+  .vl-input { height: 40px; }
+  .vl-submit { height: 42px; }
+  .vl-switch { margin-top: 10px; }
+  .vl-badges { margin-top: 12px; padding-top: 10px; }
+}
+@media (max-height: 640px) {
+  .vl-card { padding: 16px 28px 10px; }
+  .vl-logo { height: 42px; margin-bottom: 4px; }
+  .vl-title { font-size: 19px; }
+  .vl-sub { margin: 2px 0 10px; }
+  .vl-form { gap: 7px; }
+  .vl-input { height: 36px; }
+  .vl-submit { height: 38px; font-size: 15px; }
+  .vl-badge svg { width: 18px; height: 18px; }
+  .vl-badge { font-size: 10.5px; gap: 3px; }
+}
+@media (max-height: 540px) {
+  .vl-badges { display: none; }
+}
+
+/* Show the whole hero picture (never cropped): the panel takes the picture's
+   own shape from the window height; the card side gets the rest. */
+.vl-hero {
+  flex: 0 0 auto;
+  height: 100%;
+  aspect-ratio: 875 / 830;
+  max-width: 60vw;
+  background: #f2f7fd url('/login-hero.png') no-repeat left center / contain;
+  image-rendering: -webkit-optimize-contrast;
+}
+.vl-side { flex: 1 1 auto; min-width: 0; }
+
+/* Keep browser autofill from painting a blue box inside the fields. */
+.vl-input input:-webkit-autofill,
+.vl-input input:-webkit-autofill:hover,
+.vl-input input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 40px #fff inset !important;
+  -webkit-text-fill-color: #1f2d4d;
+  caret-color: #1f2d4d;
+}

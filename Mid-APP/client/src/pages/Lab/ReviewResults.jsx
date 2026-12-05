@@ -77,10 +77,11 @@ function formatAge(age, ageUnit) {
  * the same screen opens whichever of "Results" or "Verify" was clicked on a
  * test, since both are really "look at this test's values and confirm them".
  */
-export default function ReviewResults({ group, focusSampleId, onClose, onSaved }) {
+export default function ReviewResults({ group, focusSampleId, onClose, onSaved, needReceive = false }) {
+  // With the Barcode Received step, a collected sample isn't open for results until it's received.
   const eligibleSamples = useMemo(
-    () => group.samples.filter((s) => ['COLLECTED', 'RESULT_ENTERED', 'VERIFIED'].includes(s.status)),
-    [group],
+    () => group.samples.filter((s) => (needReceive ? ['RECEIVED', 'RESULT_ENTERED', 'VERIFIED'] : ['COLLECTED', 'RECEIVED', 'RESULT_ENTERED', 'VERIFIED']).includes(s.status)),
+    [group, needReceive],
   );
 
   const [values, setValues] = useState(() => {

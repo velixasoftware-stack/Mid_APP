@@ -1,4 +1,4 @@
-const { RoleScreenDefault, ClientRoleScreen } = require('../models');
+const { RoleScreenDefault, ClientRoleScreen, Role } = require('../models');
 const { ALL_SCREEN_KEYS, CONFIGURABLE_ROLES, BUILTIN_ROLE_SCREEN_DEFAULTS } = require('../utils/roles');
 
 /** The platform-wide baseline: a RoleScreenDefault row if one's been saved, else the built-in fallback. */
@@ -95,10 +95,43 @@ async function updateClientRoleScreens(req, res) {
 }
 
 // GET /api/role-screens/effective  (any authenticated Client User - builds their own nav)
+// Built-in roles plus every role this client created itself (name -> screens).
 async function getEffectiveRoleScreens(req, res) {
   const clientId = req.user.clientId;
-  const [defaults, overrides, grants] = await Promise.all([getDefaultsMap(), getOverrideMap(clientId), getGrantMap(clientId)]);
-  return res.json(computeEffective(defaults, overrides, grants));
+  const [defaults, overrides, grants, custom] = await Promise.all([
+    getDefaultsMap(), getOverrideMap(clientId), getGrantMap(clientId),
+    Role.findAll({ where: { clientId }, attributes: ['name', 'screens'] }),
+  ]);
+  const map = computeEffective(defaults, overrides, grants);
+  for (const r of custom) map[r.name] = (r.screens || []).filter((s) => ALL_SCREEN_KEYS.includes(s));
+  return res.json(map);
+}
+
+/**
+ * Every screen a signed-in client user may open: all of them for ADMIN;
+ * otherwise the union of their built-in roles' effective screens and their
+ * client-created roles' own screens. The server checks API access with this
+ * (requireScreen), so hiding a menu item is never the only protection.
+ */
+async function screensForUser(user) {
+  const rows = user.roleRows || [];
+  if (rows.some((r) => r.clientId == null && r.name === 'ADMIN')) return { isAdmin: true, screens: [...ALL_SCREEN_KEYS] };
+  const screens = new Set();
+  const builtin = rows.filter((r) => r.clientId == null).map((r) => r.name);
+  if (builtin.length) {
+    const [defaults, overrides, grants] = await Promise.all([getDefaultsMap(), getOverrideMap(user.clientId), getGrantMap(user.clientId)]);
+    const effective = computeEffective(defaults, overrides, grants);
+    for (const name of builtin) for (const s of effective[name] || []) screens.add(s);
+  }
+  for (const r of rows.filter((x) => x.clientId != null)) {
+    for (const s of r.screens || []) if (ALL_SCREEN_KEYS.includes(s)) screens.add(s);
+  }
+  return { isAdmin: false, screens: [...screens] };
+}
+
+// GET /api/role-screens/mine  (any client user) - { isAdmin, screens }
+async function getMyScreens(req, res) {
+  return res.json(await screensForUser(req.user));
 }
 
 // GET /api/clients/:clientId/role-screens  (Chief Admin, ADMIN only - same override
@@ -133,5 +166,5 @@ async function updateClientRoleScreensForAdmin(req, res) {
 
 module.exports = {
   getRoleScreenDefaults, updateRoleScreenDefault, getClientRoleScreens, updateClientRoleScreens, getEffectiveRoleScreens,
-  getClientRoleScreensForAdmin, updateClientRoleScreensForAdmin,
+  getClientRoleScreensForAdmin, updateClientRoleScreensForAdmin, screensForUser, getMyScreens,
 };

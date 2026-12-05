@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import api from '../../api/client';
 import { Icon } from '../../components/Icons';
 
-// One place for Chief Admin to switch tests off platform-wide or delete them
+// One place for the lab to switch its tests off or delete them
 // with all their master data. Delete is only allowed while a test has no
 // patient history - the server decides, and the popup shows why it's blocked.
-export default function TestRemoval() {
+export default function TestRemoval({ base = '/masters', central = false }) {
   const [tests, setTests] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -22,7 +22,7 @@ export default function TestRemoval() {
   const [skipped, setSkipped] = useState([]); // tests a bulk delete couldn't remove, with why
 
   async function load() {
-    const { data } = await api.get('/admin/masters/tests');
+    const { data } = await api.get(`${base}/tests`);
     setTests(data);
     // Drop selections for tests that no longer exist (e.g. just deleted).
     const ids = new Set(data.map((t) => t.id));
@@ -64,13 +64,13 @@ export default function TestRemoval() {
 
   async function runBulk(action) {
     const testIds = [...selected];
-    if (action === 'deactivate' && !window.confirm(`Mark ${testIds.length} test(s) Inactive?\n\nNo client will be able to bill them. Old bills and reports keep them.`)) return;
+    if (action === 'deactivate' && !window.confirm(`Mark ${testIds.length} test(s) Inactive?\n\nThey can no longer be billed. Old bills and reports keep them.`)) return;
     setError('');
     setMessage('');
     setSkipped([]);
     setBulkBusy(action);
     try {
-      const { data } = await api.post('/admin/masters/tests/bulk', { action, testIds });
+      const { data } = await api.post(`${base}/tests/bulk`, { action, testIds });
       const verb = { activate: 'made Active', deactivate: 'made Inactive', delete: 'deleted with their master data' }[action];
       setMessage(`${data.done} test(s) ${verb}.${data.skipped.length ? ` ${data.skipped.length} could not be deleted - see below.` : ''}`);
       setSkipped(data.skipped);
@@ -86,12 +86,12 @@ export default function TestRemoval() {
   }
 
   async function setActive(test, active) {
-    if (!active && !window.confirm(`Mark "${test.testName}" Inactive?\n\nNo client will be able to bill it. Old bills and reports keep it, and you can make it Active again any time.`)) return;
+    if (!active && !window.confirm(`Mark "${test.testName}" Inactive?\n\nIt can no longer be billed. Old bills and reports keep it, and you can make it Active again any time.`)) return;
     setError('');
     setMessage('');
     setBusyId(test.id);
     try {
-      await api.put(`/admin/masters/tests/${test.id}`, { active });
+      await api.put(`${base}/tests/${test.id}`, { active });
       setMessage(`${test.testName} is now ${active ? 'Active' : 'Inactive'}.`);
       await load();
     } catch (err) {
@@ -106,7 +106,7 @@ export default function TestRemoval() {
     setMessage('');
     setBusyId(test.id);
     try {
-      const { data } = await api.get(`/admin/masters/tests/${test.id}/usage`);
+      const { data } = await api.get(`${base}/tests/${test.id}/usage`);
       setDeleting({ test, usage: data });
     } catch (err) {
       setError(err.response?.data?.message || 'Could not check where this test is used');
@@ -119,7 +119,7 @@ export default function TestRemoval() {
     const { test } = deleting;
     setDeleteBusy(true);
     try {
-      await api.delete(`/admin/masters/tests/${test.id}`);
+      await api.delete(`${base}/tests/${test.id}`);
       setDeleting(null);
       setMessage(`${test.testName} (${test.testCode}) and its master data were deleted.`);
       await load();
@@ -144,7 +144,7 @@ export default function TestRemoval() {
         <div>
           <h3 style={{ margin: 0 }}>Test Removal</h3>
           <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-            Make a test inactive for all clients, or delete it with all its master data
+            Make a test inactive, or delete it with all its master data
           </p>
         </div>
       </div>
@@ -237,7 +237,7 @@ export default function TestRemoval() {
           <div className="modal-card" style={{ textAlign: 'left', width: 480 }} onClick={(e) => e.stopPropagation()}>
             <h2>Delete {selected.size} test(s)</h2>
             <p style={{ fontSize: 14 }}>
-              Each selected test is permanently removed with, for every client, its parameters and normal ranges,
+              Each selected test is permanently removed with its parameters and normal ranges,
               client prices, short names, payor prices and package links.
             </p>
             <p style={{ fontSize: 14 }}>
@@ -263,10 +263,10 @@ export default function TestRemoval() {
 
             {deleting.usage.canDelete ? (
               <>
-                <p style={{ fontSize: 14 }}>This permanently removes the test and, for every client:</p>
+                <p style={{ fontSize: 14 }}>This permanently removes the test and:</p>
                 <ul style={{ fontSize: 14, marginTop: 0 }}>
                   <li>{deleting.usage.parameters} parameter(s) and their normal ranges</li>
-                  <li>{deleting.usage.clientPrices} client price(s)</li>
+                  <li>{deleting.usage.clientPrices} price(s)</li>
                   <li>{deleting.usage.shortNames} short name(s)</li>
                   <li>{deleting.usage.payorPrices} payor price(s)</li>
                   <li>{deleting.usage.packages} package link(s)</li>

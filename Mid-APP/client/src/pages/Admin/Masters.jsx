@@ -15,7 +15,37 @@ const MASTER_TABS = [
 ];
 
 function blankTest() {
-  return { testCode: '', testName: '', category: '', testType: 'REGULAR' };
+  return { testCode: '', testName: '', category: '', price: '', testType: 'REGULAR' };
+}
+
+/**
+ * A package's tests, each with this lab's own price for it, then the total of
+ * those prices - shown before the package price so the saving is visible.
+ */
+function PackageTests({ pkg, priceByTestId }) {
+  const tests = pkg.TestMasters || [];
+  const total = tests.reduce((s, t) => s + (priceByTestId.get(t.id) || 0), 0);
+  const unpriced = tests.filter((t) => !priceByTestId.has(t.id)).length;
+  const saving = total - Number(pkg.price);
+  return (
+    <div style={{ whiteSpace: 'normal', fontSize: 12.5 }}>
+      {tests.map((t) => (
+        <div key={t.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, color: '#475569', padding: '1px 0' }}>
+          <span>{t.testName}</span>
+          <span style={{ whiteSpace: 'nowrap' }}>{priceByTestId.has(t.id) ? `₹${priceByTestId.get(t.id).toFixed(2)}` : <span className="cell-sub">no price</span>}</span>
+        </div>
+      ))}
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, borderTop: '1px dashed #cbd5e1', marginTop: 3, paddingTop: 3, fontWeight: 600, color: '#0f172a' }}>
+        <span>Tests total{unpriced ? ` (${unpriced} without price)` : ''}</span>
+        <span style={{ whiteSpace: 'nowrap' }}>₹{total.toFixed(2)}</span>
+      </div>
+      {total > 0 && saving !== 0 && (
+        <div style={{ textAlign: 'right', fontSize: 11.5, color: saving > 0 ? '#166534' : '#b45309' }}>
+          {saving > 0 ? `Package saves ₹${saving.toFixed(2)}` : `Package is ₹${(-saving).toFixed(2)} more than the tests`}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function blankPackage() {
@@ -27,8 +57,9 @@ export default function Masters() {
   const [prices, setPrices] = useState([]);
   const [packages, setPackages] = useState([]);
   const [newTest, setNewTest] = useState(blankTest());
-  const [groups, setGroups] = useState([]); // service groups created by Chief Admin
-  const [priceForm, setPriceForm] = useState({ testId: '', price: '' });
+  const [groups, setGroups] = useState([]); // this lab's service groups
+  const [priceForm, setPriceForm] = useState({ testId: '', packageId: '', price: '' });
+  const [priceFor, setPriceFor] = useState('test'); // Price Updation: 'test' or 'package'
   const [packageForm, setPackageForm] = useState(blankPackage());
 
   const [testPreview, setTestPreview] = useState(null);
@@ -106,7 +137,7 @@ export default function Masters() {
     e.preventDefault();
     setError('');
     try {
-      await api.post('/masters/tests', newTest);
+      await api.post('/masters/tests', { ...newTest, price: Number(newTest.price) });
       setNewTest(blankTest());
       loadAll();
     } catch (err) {
@@ -118,8 +149,15 @@ export default function Masters() {
     e.preventDefault();
     setError('');
     try {
+      if (priceFor === 'package') {
+        // A package has one price for every location.
+        await api.put(`/masters/packages/${priceForm.packageId}`, { price: Number(priceForm.price) });
+        setPriceForm({ testId: '', packageId: '', price: '' });
+        loadAll();
+        return;
+      }
       await api.put('/masters/client-test-price', { testId: Number(priceForm.testId), price: Number(priceForm.price), ...locationParam });
-      setPriceForm({ testId: '', price: '' });
+      setPriceForm({ testId: '', packageId: '', price: '' });
       loadAll();
       loadLocationPrices();
     } catch (err) {
@@ -129,18 +167,30 @@ export default function Masters() {
 
   async function handleTestPreview(e) {
     e.preventDefault();
-    if (!testFile) return;
+    setTestUploadMessage('');
+    if (!testFile) { setTestUploadMessage('Choose an Excel/CSV file first.'); return; }
     const formData = new FormData();
     formData.append('file', testFile);
-    const { data } = await api.post('/masters/client-test-price/upload/preview', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-    setTestPreview(data);
+    try {
+      const { data } = await api.post('/masters/client-test-price/upload/preview', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setTestPreview(data);
+    } catch (err) {
+      setTestPreview(null);
+      setTestUploadMessage(err.response?.data?.message || 'Could not read the file');
+    }
   }
 
   async function handleTestCommit() {
     const rows = testPreview.preview.filter((r) => r.valid).map((r) => ({ testCode: r.testCode, price: r.price }));
-    const { data } = await api.post('/masters/client-test-price/upload/commit', { rows, ...locationParam });
+    let data;
+    try {
+      ({ data } = await api.post('/masters/client-test-price/upload/commit', { rows, ...locationParam }));
+    } catch (err) {
+      setTestUploadMessage(err.response?.data?.message || 'Upload failed');
+      return;
+    }
     setTestUploadMessage(`Uploaded${priceLocation ? ` for ${priceLocation.name}` : ''}: ${data.success.length} succeeded, ${data.errors.length} failed.`);
     setTestPreview(null);
     setTestFile(null);
@@ -155,6 +205,8 @@ export default function Masters() {
     }));
   }
 
+  // Creates a new package, or - with packageForm.id set (Edit) - saves the
+  // existing one's name, price and tests. The code is generated by the server.
   async function handleCreatePackage(e) {
     e.preventDefault();
     setError('');
@@ -162,13 +214,24 @@ export default function Masters() {
       setError('Select at least one test for the package');
       return;
     }
+    const body = { packageName: packageForm.packageName, price: Number(packageForm.price), testIds: packageForm.testIds };
     try {
-      await api.post('/masters/packages', { ...packageForm, price: Number(packageForm.price) });
+      if (packageForm.id) await api.put(`/masters/packages/${packageForm.id}`, body);
+      else await api.post('/masters/packages', body);
       setPackageForm(blankPackage());
       loadAll();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create package');
+      setError(err.response?.data?.message || (packageForm.id ? 'Failed to save package' : 'Failed to create package'));
     }
+  }
+
+  function editPackage(p) {
+    setError('');
+    setPackageForm({
+      id: p.id, packageCode: p.packageCode, packageName: p.packageName, price: String(p.price),
+      testIds: (p.TestMasters || []).map((t) => t.id),
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   async function handlePkgPreview(e) {
@@ -192,12 +255,12 @@ export default function Masters() {
   }
 
   // Active/Inactive here is for this clinic only - the shared Test Master and
-  // other clinics are untouched. Switching Active a test Chief Admin made
+  // other clinics are untouched. Switching Active a test Test Master made
   // Inactive turns it back on for this clinic alone (an override).
   async function setClientTestActive(test, active) {
     const chiefOff = test.active === false;
     if (!window.confirm(active
-      ? `Make "${test.testName}" Active for your clinic?${chiefOff ? '\n\nChief Admin has switched this test off for all clinics - this turns it back on for your clinic only.' : ''}`
+      ? `Make "${test.testName}" Active for your clinic?${chiefOff ? '\n\nThis test is switched off in Test Master - this turns it back on for billing.' : ''}`
       : `Mark "${test.testName}" Inactive for your clinic?\n\nIt can't be billed until you make it Active again. Old bills and reports keep it.`)) return;
     try {
       await api.put(`/masters/client-test-price/${test.id}/status`, { active });
@@ -216,17 +279,17 @@ export default function Masters() {
     const row = priceRowByTestId.get(test.id);
     if (!row) {
       return test.active === false
-        ? <span className="badge EXPIRED" title="Switched off by Chief Admin for all clinics">Inactive (Chief Admin)</span>
+        ? <span className="badge EXPIRED" title="Switched off in Test Master">Inactive (Test Master)</span>
         : <span className="badge PENDING">No price</span>;
     }
     if (isActiveForClinic(test, row)) {
       return test.active === false
-        ? <span className="badge PAID" title="Chief Admin has this test off for all clinics - your clinic switched it back on">Active (your clinic)</span>
+        ? <span className="badge PAID" title="Test Master has this test off - switched back on for billing">Active (your clinic)</span>
         : <span className="badge PAID">Active</span>;
     }
     return row.active === false
       ? <span className="badge EXPIRED">Inactive</span>
-      : <span className="badge EXPIRED" title="Switched off by Chief Admin for all clinics - switch it Active to use it in your clinic">Inactive (Chief Admin)</span>;
+      : <span className="badge EXPIRED" title="Switched off in Test Master - switch it Active to bill it">Inactive (Test Master)</span>;
   }
 
   function testActions(test) {
@@ -280,13 +343,17 @@ export default function Masters() {
       {tab === 'tests' && (
         <>
           <form onSubmit={handleCreateTest} className="masters-row">
-            <label><span>Test Code</span><input value={newTest.testCode} onChange={(e) => setNewTest((f) => ({ ...f, testCode: e.target.value }))} required /></label>
+            {/* The test code is generated by the server when the test is created. */}
+            <label><span>Test Code</span><input value="Auto-generated" disabled title="Generated automatically when the test is created" /></label>
             <label className="grow"><span>Test Name</span><input value={newTest.testName} onChange={(e) => setNewTest((f) => ({ ...f, testName: e.target.value }))} required /></label>
             <label><span>Service Group</span>
               <select value={newTest.category} onFocus={loadGroups} onChange={(e) => setNewTest((f) => ({ ...f, category: e.target.value }))} required>
                 <option value="">— Select —</option>
                 {groups.map((g) => <option key={g.name} value={g.name}>{g.name}</option>)}
               </select>
+            </label>
+            <label style={{ maxWidth: 120 }}><span>Price (₹)</span>
+              <input type="number" min="0" step="0.01" value={newTest.price} onChange={(e) => setNewTest((f) => ({ ...f, price: e.target.value }))} required />
             </label>
             <label><span>Test Type</span>
               <select value={newTest.testType} onChange={(e) => setNewTest((f) => ({ ...f, testType: e.target.value }))} required>
@@ -297,7 +364,7 @@ export default function Masters() {
             <input className="masters-search" placeholder="Search tests…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </form>
           {error && <p className="error-text">{error}</p>}
-          {groups.length === 0 && <p className="cell-sub">No service groups yet - Chief Admin creates them under Test Master.</p>}
+          {groups.length === 0 && <p className="cell-sub">No service groups yet - create them under Test Master.</p>}
           <div className="masters-table-wrap">
             <table className="orders-table">
               <thead><tr><th>Code</th><th>Name</th><th>Group</th><th>Type</th><th>Parameters</th><th>Status</th><th></th></tr></thead>
@@ -321,26 +388,77 @@ export default function Masters() {
 
       {tab === 'prices' && (
         <>
+          <div role="radiogroup" aria-label="Update price of" style={{ display: 'flex', gap: 16, marginBottom: 8 }}>
+            {[['test', 'Test Price'], ['package', 'Package Price']].map(([value, label]) => (
+              <label key={value} style={{ display: 'flex', alignItems: 'center', gap: 6, margin: 0, fontWeight: 500 }}>
+                <input type="radio" name="priceFor" style={{ width: 'auto' }} checked={priceFor === value}
+                  onChange={() => { setPriceFor(value); setPriceForm({ testId: '', packageId: '', price: '' }); setSearch(''); setError(''); }} />
+                {label}
+              </label>
+            ))}
+          </div>
           <form onSubmit={handleSetPrice} className="masters-row">
-            {locationPicker}
-            <div className="grow"><span className="field-label">Test</span>
-              <SearchSelect
-                options={tests.map((t) => ({ value: t.id, label: `${t.testCode} — ${t.testName}` }))}
-                value={priceForm.testId}
-                onChange={(testId) => setPriceForm((f) => ({ ...f, testId }))}
-                placeholder="Search by test code or name…"
-              />
-            </div>
-            <label><span>Price (₹)</span><input type="number" value={priceForm.price} onChange={(e) => setPriceForm((f) => ({ ...f, price: e.target.value }))} required /></label>
-            <button type="submit" disabled={!priceForm.testId}>Set Price</button>
+            {priceFor === 'test' && locationPicker}
+            {priceFor === 'test' ? (
+              <div className="grow"><span className="field-label">Test</span>
+                <SearchSelect
+                  options={tests.map((t) => ({ value: t.id, label: `${t.testCode} — ${t.testName}` }))}
+                  value={priceForm.testId}
+                  onChange={(testId) => setPriceForm((f) => ({ ...f, testId }))}
+                  placeholder="Search by test code or name…"
+                />
+              </div>
+            ) : (
+              <div className="grow"><span className="field-label">Package</span>
+                <SearchSelect
+                  options={packages.map((p) => ({ value: p.id, label: `${p.packageCode} — ${p.packageName}`, sublabel: `Current price ₹${p.price}` }))}
+                  value={priceForm.packageId}
+                  onChange={(packageId) => {
+                    const pkg = packages.find((p) => String(p.id) === String(packageId));
+                    setPriceForm((f) => ({ ...f, packageId, price: pkg ? String(pkg.price) : f.price }));
+                  }}
+                  placeholder="Search by package code or name…"
+                />
+              </div>
+            )}
+            <label><span>Price (₹)</span><input type="number" min="0" step="0.01" value={priceForm.price} onChange={(e) => setPriceForm((f) => ({ ...f, price: e.target.value }))} required /></label>
+            <button type="submit" disabled={priceFor === 'test' ? !priceForm.testId : !priceForm.packageId}>Set Price</button>
             <input className="masters-search" placeholder="Search price list…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </form>
           {error && <p className="error-text">{error}</p>}
-          {branchSelected && (
+          {priceFor === 'package' && (
+            <>
+              <p className="cell-sub">A package&apos;s price is the same at every location.</p>
+              <div className="masters-table-wrap">
+                <table className="orders-table">
+                  <thead><tr><th>Package Code</th><th>Package Name</th><th>Tests Included (price each, total)</th><th style={{ textAlign: 'right' }}>Package Price</th><th></th></tr></thead>
+                  <tbody>
+                    {packages.filter((p) => matches(p.packageCode, p.packageName)).map((p) => (
+                      <tr key={p.id}>
+                        <td style={{ whiteSpace: 'nowrap' }}>{p.packageCode}</td>
+                        <td>{p.packageName}</td>
+                        <td style={{ minWidth: 260 }}><PackageTests pkg={p} priceByTestId={priceByTestId} /></td>
+                        <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>₹{p.price}</td>
+                        <td>
+                          <button type="button" className="secondary" style={{ padding: '2px 10px', fontSize: 12 }}
+                            onClick={() => setPriceForm({ testId: '', packageId: p.id, price: String(p.price) })}>
+                            Edit
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {packages.length === 0 && <tr><td colSpan={5}>No packages yet - create one on the Packages tab.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          {priceFor === 'test' && branchSelected && (
             <p className="cell-sub">
               {priceLocation.name} uses the Main location's price for every test unless you set its own price here.
             </p>
           )}
+          {priceFor === 'test' && (
           <div className="masters-table-wrap">
             <table className="orders-table">
               <thead><tr><th>Test Code</th><th>Test Name</th><th style={{ textAlign: 'right' }}>Price</th>{branchShown && <th style={{ textAlign: 'right' }}>Main Price</th>}<th>Status</th><th></th></tr></thead>
@@ -372,6 +490,7 @@ export default function Masters() {
               </tbody>
             </table>
           </div>
+          )}
         </>
       )}
 
@@ -379,8 +498,9 @@ export default function Masters() {
         <>
           <div className="pkg-builder">
             <form onSubmit={handleCreatePackage} className="pkg-form">
-              <div className="pkg-form-title">New package</div>
-              <label><span>Package Code</span><input value={packageForm.packageCode} onChange={(e) => setPackageForm((f) => ({ ...f, packageCode: e.target.value }))} required /></label>
+              <div className="pkg-form-title">{packageForm.id ? `Edit package ${packageForm.packageCode}` : 'New package'}</div>
+              {/* Generated by the server: PKG001, PKG002 ... for this lab. */}
+              <label><span>Package Code</span><input value={packageForm.id ? packageForm.packageCode : 'Auto-generated (PKG…)'} disabled /></label>
               <label><span>Package Name</span><input value={packageForm.packageName} onChange={(e) => setPackageForm((f) => ({ ...f, packageName: e.target.value }))} required /></label>
               <label><span>Package Price (₹)</span><input type="number" value={packageForm.price} onChange={(e) => setPackageForm((f) => ({ ...f, price: e.target.value }))} required /></label>
               <div className="pkg-selected">
@@ -399,7 +519,12 @@ export default function Masters() {
                 </div>
               </div>
               {error && <p className="error-text">{error}</p>}
-              <button type="submit">Create Package</button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="submit">{packageForm.id ? 'Save Changes' : 'Create Package'}</button>
+                {packageForm.id && (
+                  <button type="button" className="secondary" onClick={() => { setPackageForm(blankPackage()); setError(''); }}>Cancel</button>
+                )}
+              </div>
             </form>
 
             <div className="pkg-picker">
@@ -426,21 +551,26 @@ export default function Masters() {
 
           <div className="masters-row" style={{ marginTop: 12 }}>
             <strong style={{ fontSize: 13 }}>Existing packages</strong>
-            <input className="masters-search" placeholder="Search packages…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="masters-search" placeholder="Search packages by code, name or test…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           <div className="masters-table-wrap">
             <table className="orders-table">
-              <thead><tr><th>Code</th><th>Name</th><th>Tests Included</th><th style={{ textAlign: 'right' }}>Price</th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Tests Included (price each, total)</th><th style={{ textAlign: 'right' }}>Package Price</th><th></th></tr></thead>
               <tbody>
-                {packages.filter((p) => matches(p.packageCode, p.packageName)).map((p) => (
-                  <tr key={p.id}>
+                {packages.filter((p) => matches(p.packageCode, p.packageName, ...(p.TestMasters || []).map((t) => t.testName))).map((p) => (
+                  <tr key={p.id} style={packageForm.id === p.id ? { background: '#eff6ff' } : undefined}>
                     <td style={{ whiteSpace: 'nowrap' }}>{p.packageCode}</td>
                     <td>{p.packageName}</td>
-                    <td className="cell-sub" style={{ whiteSpace: 'normal' }}>{(p.TestMasters || []).map((t) => t.testName).join(', ')}</td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>₹{p.price}</td>
+                    <td style={{ minWidth: 260 }}><PackageTests pkg={p} priceByTestId={priceByTestId} /></td>
+                    <td style={{ textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>₹{p.price}</td>
+                    <td>
+                      <button type="button" className="secondary" style={{ padding: '2px 10px', fontSize: 12 }} onClick={() => editPackage(p)}>
+                        Edit
+                      </button>
+                    </td>
                   </tr>
                 ))}
-                {packages.length === 0 && <tr><td colSpan={4}>No packages yet.</td></tr>}
+                {packages.length === 0 && <tr><td colSpan={5}>No packages yet.</td></tr>}
               </tbody>
             </table>
           </div>

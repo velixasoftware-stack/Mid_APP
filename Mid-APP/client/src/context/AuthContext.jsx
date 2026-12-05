@@ -86,9 +86,10 @@ export function AuthProvider({ children }) {
     return data;
   }
 
-  // locationId: the login screen's Location pick (only when the client has several).
-  async function loginClientUser(clientCode, username, password, locationId) {
-    const { data } = await api.post('/auth/login', { clientCode, username, password, locationId: locationId || undefined });
+  // No client code: the lab is the one this URL belongs to (X-Tenant header).
+  // locationId: the login screen's Location pick (only when the lab has several).
+  async function loginClientUser(username, password, locationId) {
+    const { data } = await api.post('/auth/login', { username, password, locationId: locationId || undefined });
     persist(data);
     if (data.client?.paymentStatus !== 'PAID') setPaymentRequired(true);
     return data;
@@ -115,6 +116,18 @@ export function AuthProvider({ children }) {
     setPaymentRequired(false);
   }
 
+  // The signed-in user's screens, re-read from the server (a role's screens may
+  // have changed since login). Drives the menu and the page guards.
+  function setMyScreens({ isAdmin, screens }) {
+    setAuth((prev) => {
+      if (!prev?.user) return prev;
+      if (prev.user.isAdmin === isAdmin && JSON.stringify(prev.user.screens) === JSON.stringify(screens)) return prev;
+      const next = { ...prev, user: { ...prev.user, isAdmin, screens } };
+      localStorage.setItem('auth', JSON.stringify(next));
+      return next;
+    });
+  }
+
   function clearSessionMessage() {
     setSessionMessage('');
   }
@@ -128,6 +141,7 @@ export function AuthProvider({ children }) {
     loginChiefAdmin,
     loginClientUser,
     impersonateClient,
+    setMyScreens,
     logout,
     markPaid,
   }), [auth, paymentRequired, sessionMessage]);

@@ -1,9 +1,8 @@
 const router = require('express').Router();
 const multer = require('multer');
 const { authenticate } = require('../middleware/auth.middleware');
-const { requireRole } = require('../middleware/role.middleware');
+const { requireScreen, requireClientAdmin } = require('../middleware/role.middleware');
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
-const { ROLES } = require('../utils/roles');
 const testCtrl = require('../controllers/testMaster.controller');
 const shortNameCtrl = require('../controllers/clientTestShortName.controller');
 
@@ -12,7 +11,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 // Separate from master.routes.js (which stays MASTER_MANAGER-only) so a
 // Manager can create their own client-private parameters and test short
 // names without gaining access to Test Master creation, pricing or packages.
-router.use(authenticate, requireActiveSubscription, requireRole(ROLES.MANAGER, ROLES.MASTER_MANAGER));
+router.use(authenticate, requireActiveSubscription, requireScreen('test-parameters', 'masters'));
 
 router.get('/tests', testCtrl.listTests);
 router.put('/tests/:testId/specimen', testCtrl.setClientSpecimen); // this client's own specimen (not Chief Admin's)

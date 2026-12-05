@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const { Op } = require('sequelize');
 const {
   sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient,
@@ -8,6 +7,8 @@ const { locationWhere, sessionLocationId, applyLocationPrices } = require('../ut
 const { findOrCreatePatient } = require('./patient.controller');
 const { findOrCreateDoctor } = require('./referralDoctor.controller');
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
+const { queueBillEvent } = require('../utils/clientNotify');
+const { nextBarcodes } = require('../utils/barcode');
 const { fastingPostLunchConflict } = require('../utils/testType');
 const { isBillableForClient } = require('../utils/testStatus');
 const { itemCharges, cancellationSplit, withCharges, round2 } = require('../utils/billCharges');
@@ -45,9 +46,6 @@ async function generateBillNo(clientId, transaction) {
   return `${code}${String(highest + 1).padStart(5, '0')}`;
 }
 
-function generateBarcode() {
-  return `S${Date.now()}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-}
 
 const billIncludes = [
   Patient,
@@ -184,7 +182,8 @@ async function createBill(req, res) {
     }
   }
 
-  const doctor = referredDoctorName ? await findOrCreateDoctor(clientId, referredDoctorName) : null;
+  // Ref. Doctor is required on every bill: none given = "Self".
+  const doctor = await findOrCreateDoctor(clientId, String(referredDoctorName || '').trim() || 'Self');
   const discountAmount = Number(discount) || 0;
   const totalAmount = round2(lines.reduce((sum, l) => sum + l.price, 0));
   const taxableAmount = Math.max(0, totalAmount - discountAmount);
@@ -276,6 +275,9 @@ async function createBill(req, res) {
         remarks: remarks || null,
       }, { transaction: t });
 
+      // This client's own barcode series (e.g. ABC0000001) for every test
+      // without a barcode typed in at billing.
+      const autoBarcodes = await nextBarcodes(clientId, lines.filter((l) => !barcodes?.[l.testId]?.toString().trim()).length, t);
       for (const line of lines) {
         const billItem = await BillItem.create({
           billId: bill.id, testId: line.testId, price: line.price, originalPrice: line.originalPrice, packageId: line.packageId,
@@ -284,7 +286,7 @@ async function createBill(req, res) {
         const manualBarcode = barcodes?.[line.testId]?.toString().trim();
         const sample = await Sample.create({
           clientId, billItemId: billItem.id, locationId,
-          barcode: manualBarcode || generateBarcode(),
+          barcode: manualBarcode || autoBarcodes.shift(),
           // A barcode entered at billing time means the sample was already
           // physically labelled/collected right then - skip straight to
           // COLLECTED so it's ready for result entry instead of sitting in
@@ -299,6 +301,9 @@ async function createBill(req, res) {
       return bill;
     });
 
+    // Automatic "bill generated" WhatsApp/SMS/email, if this client has them
+    // switched on - sent after this response, so billing never waits for it.
+    queueBillEvent('BILL_CREATED', result.id);
     return res.status(201).json(result);
   } catch (err) {
     return res.status(400).json({ message: err.message || 'Failed to create bill' });
@@ -362,7 +367,7 @@ async function addBillItem(req, res) {
     }, { transaction: t });
 
     const sample = await Sample.create({
-      clientId, billItemId: billItem.id, locationId: bill.locationId, barcode: generateBarcode(), status: 'PENDING_COLLECTION',
+      clientId, billItemId: billItem.id, locationId: bill.locationId, barcode: (await nextBarcodes(clientId, 1, t))[0], status: 'PENDING_COLLECTION',
     }, { transaction: t });
     await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
 
@@ -743,15 +748,20 @@ async function getBillingSettings(req, res) {
     allowPostBillingDiscount: client.allowPostBillingDiscount,
     postDiscountAllowedDays: client.postDiscountAllowedDays,
     defaultGstPercent: client.defaultGstPercent,
+    requireBarcodeReceive: client.requireBarcodeReceive,
   });
 }
 
 // PUT /api/billing-settings  (Admin/Manager self-service - no Chief Admin needed)
 async function updateBillingSettings(req, res) {
   const client = await Client.findByPk(req.user.clientId);
-  const { allowBillCancellationRefund, refundAllowedDays, allowPostBillingDiscount, postDiscountAllowedDays, defaultGstPercent } = req.body;
+  const { allowBillCancellationRefund, refundAllowedDays, allowPostBillingDiscount, postDiscountAllowedDays, defaultGstPercent, requireBarcodeReceive } = req.body;
 
   const updates = {};
+  if (requireBarcodeReceive !== undefined) {
+    if (typeof requireBarcodeReceive !== 'boolean') return res.status(400).json({ message: 'requireBarcodeReceive must be true or false' });
+    updates.requireBarcodeReceive = requireBarcodeReceive;
+  }
   if (allowBillCancellationRefund !== undefined) {
     if (typeof allowBillCancellationRefund !== 'boolean') {
       return res.status(400).json({ message: 'allowBillCancellationRefund must be true or false' });
@@ -840,8 +850,71 @@ async function shareBill(req, res) {
   return res.json(result);
 }
 
+/**
+ * GET /api/billing/bills/:id/audit - an order's full history, oldest first:
+ * created, tests added / cancelled, refunds, due payments, post-billing
+ * discounts (and their cancellation), and per test: collected, barcode
+ * received, results entered, verified, released, revoked - plus the patient
+ * messages sent. Built from the who/when every record already carries, so it
+ * works for old orders too.
+ */
+async function getBillAudit(req, res) {
+  const { clientId } = req.user;
+  const { NotificationLog } = require('../models'); // eslint-disable-line global-require
+  const bill = await Bill.findOne({
+    where: { id: req.params.id, clientId },
+    include: [
+      Patient, Refund, BillDiscount, DuePayment,
+      { model: BillItem, include: [{ model: TestMaster, attributes: ['testName'] }, { model: Sample, include: [Report] }] },
+    ],
+  });
+  if (!bill) return res.status(404).json({ message: 'Order not found' });
+
+  const money = (n) => `₹${Number(n || 0).toFixed(2)}`;
+  const who = (v) => String(v || '').trim() || '—';
+  const events = [];
+  const add = (at, event, by, detail, test = null) => { if (at) events.push({ at, event, by: who(by), detail: detail || '', test }); };
+  const itemName = new Map(bill.BillItems.map((i) => [i.id, i.TestMaster?.testName || 'Test']));
+
+  const net = Number(bill.totalAmount) - Number(bill.discount) + Number(bill.taxAmount);
+  add(bill.createdAt, 'Order created', bill.createdBy,
+    `${bill.BillItems.length} test(s) · total ${money(bill.totalAmount)}${Number(bill.discount) ? ` · discount ${money(bill.discount)}` : ''}${Number(bill.taxAmount) ? ` · GST ${money(bill.taxAmount)}` : ''} · net ${money(net)}${bill.paymentMode ? ` · ${bill.paymentMode}` : ''}${bill.remarks ? ` · "${bill.remarks}"` : ''}`);
+
+  for (const item of bill.BillItems) {
+    const test = itemName.get(item.id);
+    // Added after billing (Edit Order) - more than a minute after the order itself.
+    if (new Date(item.createdAt) - new Date(bill.createdAt) > 60 * 1000) add(item.createdAt, 'Test added', item.createdBy, `${money(item.price)}`, test);
+    if (item.status === 'CANCELLED') add(item.updatedAt, 'Test cancelled', item.updatedBy, '', test);
+    const s = item.Sample;
+    if (!s) continue;
+    add(s.collectedAt, 'Sample collected', s.collectedBy, `Barcode ${s.barcode}`, test);
+    add(s.receivedAt, 'Barcode received', s.receivedBy, '', test);
+    add(s.resultEnteredAt, 'Results entered', s.resultEnteredBy, '', test);
+    const r = s.Report;
+    if (r) {
+      add(r.verifiedAt, 'Verified (tech review)', r.verifiedBy, '', test);
+      add(r.releasedAt, 'Released (doctor authenticated)', r.releasedBy, '', test);
+      add(r.revokedAt, 'Report revoked', r.revokedBy, r.revokedReason ? `Reason: ${r.revokedReason}` : '', test);
+    }
+  }
+  for (const r of bill.Refunds || []) add(r.createdAt, 'Refund', r.createdBy, `${money(r.amount)}${r.mode ? ` · ${r.mode}` : ''}${r.reason ? ` · ${r.reason}` : ''}`, r.billItemId ? itemName.get(r.billItemId) : null);
+  for (const d of bill.DuePayments || []) add(d.createdAt, 'Due payment collected', d.createdBy, `${money(d.amount)}${d.mode ? ` · ${d.mode}` : ''}${d.reference ? ` · ref ${d.reference}` : ''}`);
+  for (const d of bill.BillDiscounts || []) {
+    add(d.createdAt, 'Post-billing discount', d.createdBy, `${money(d.amount)}${d.mode ? ` · ${d.mode}` : ''}${d.reason ? ` · ${d.reason}` : ''}`);
+    add(d.cancelledAt, 'Post-billing discount cancelled', d.updatedBy, money(d.amount));
+  }
+  const messages = await NotificationLog.findAll({ where: { billId: bill.id }, order: [['id', 'ASC']] }).catch(() => []);
+  for (const m of messages) {
+    add(m.createdAt, `${m.event === 'BILL_CREATED' ? 'Bill' : 'Report'} message ${m.status === 'SENT' ? 'sent' : m.status.toLowerCase()}`, 'System',
+      `${m.channel}${m.recipient ? ` to ${m.recipient}` : ''}${m.status !== 'SENT' && m.detail ? ` · ${m.detail}` : ''}`);
+  }
+
+  events.sort((a, b) => new Date(a.at) - new Date(b.at));
+  return res.json({ billNo: bill.billNo, patientName: bill.Patient?.name || '', events });
+}
+
 module.exports = {
   createBill, getBill, listBills, listTestPrices, listPackages, listPayors, listPayorTestPrices, cancelBillItem,
   applyPostBillingDiscount, cancelPostBillingDiscount, addBillItem, recordDuePayment,
-  getBillingSettings, updateBillingSettings, shareBill,
+  getBillingSettings, updateBillingSettings, shareBill, getBillAudit,
 };

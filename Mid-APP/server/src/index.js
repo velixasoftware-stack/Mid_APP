@@ -5,11 +5,11 @@ const express = require('express');
 require('express-async-errors'); // makes thrown/rejected errors in async route handlers reach the error middleware instead of crashing the process
 const cors = require('cors');
 const helmet = require('helmet');
-const { sequelize } = require('./models');
+const { sequelize, Role } = require('./models');
+const { ALL_ROLES, ALL_CHIEF_ADMIN_ROLES } = require('./utils/roles');
 const routes = require('./routes');
 const { expireOverdueSubscriptions } = require('./controllers/subscription.controller');
 const { backfillSystemUsers } = require('./controllers/client.controller');
-const { seedDefaultPatientTitles } = require('./controllers/patientTitle.controller');
 const { ensureFirstChiefAdmin } = require('./controllers/chiefAdminUser.controller');
 const { dropStaleDiskCopy, serveStoredFile, backfillStoredFiles } = require('./utils/fileStore');
 
@@ -27,7 +27,23 @@ app.use(helmet({
   // letterheads, signatures) cross-origin - the default policy would block that.
   crossOriginResourcePolicy: false,
 }));
-app.use(cors({ origin: process.env.CLIENT_URL || '*' }));
+// Every lab has its own origin (care.thevelixa.in, mani.thevelixa.in ...), so
+// any https subdomain of TENANT_BASE_DOMAIN is allowed, plus CLIENT_URL and
+// localhost for development. maxAge lets the browser reuse its CORS check for 2 hours.
+const { BASE_DOMAIN } = require('./utils/tenant');
+const extraOrigins = (process.env.CLIENT_URL || '').split(',').map((o) => o.trim()).filter(Boolean);
+function allowedOrigin(origin) {
+  if (!origin) return true; // same-origin / server-to-server
+  if (extraOrigins.includes(origin)) return true;
+  try {
+    const { protocol, hostname } = new URL(origin);
+    if (hostname === 'localhost' || hostname.endsWith('.localhost')) return true;
+    return protocol === 'https:' && (hostname === BASE_DOMAIN || hostname.endsWith(`.${BASE_DOMAIN}`));
+  } catch {
+    return false;
+  }
+}
+app.use(cors({ origin: (origin, cb) => cb(null, allowedOrigin(origin)), maxAge: 7200 }));
 app.use(express.json({
   verify: (req, _res, buf) => { req.rawBody = buf.toString(); },
 }));
@@ -36,7 +52,7 @@ app.use('/uploads', dropStaleDiskCopy, express.static(UPLOAD_ROOT), serveStoredF
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 app.use('/api', routes);
 
-// In production the built React app (Mid-APP/client/dist) is served by this same
+// In production the built React app (app/client/dist) is served by this same
 // process, so the whole thing is reachable at one URL - no separate static
 // host or CORS setup needed. Any path that isn't /api or /uploads falls
 // through to index.html so React Router can handle client-side routes.
@@ -137,15 +153,51 @@ async function start() {
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "reportBottomMarginMm" INTEGER',
     // Client locations: which one a user works at, and where each bill/sample was made.
     'ALTER TABLE client_user ADD COLUMN IF NOT EXISTS "allLocations" BOOLEAN NOT NULL DEFAULT true',
+    'ALTER TABLE client_user ADD COLUMN IF NOT EXISTS "userType" VARCHAR(20) NOT NULL DEFAULT \'EMPLOYEE\'',
+    'ALTER TABLE client_user ADD COLUMN IF NOT EXISTS qualification VARCHAR(255)',
+    'ALTER TABLE client_location ADD COLUMN IF NOT EXISTS "locationType" VARCHAR(20) NOT NULL DEFAULT \'BOTH\'',
+    'ALTER TABLE client_location ADD COLUMN IF NOT EXISTS phone VARCHAR(255)',
+    // The central (Chief Admin) master: rows with no lab. Names/codes stay unique within it.
+    'ALTER TABLE test_master ALTER COLUMN "clientId" DROP NOT NULL',
+    'ALTER TABLE test_group ALTER COLUMN "clientId" DROP NOT NULL',
+    'ALTER TABLE patient_title ALTER COLUMN "clientId" DROP NOT NULL',
+    'CREATE UNIQUE INDEX IF NOT EXISTS test_master_central_code ON test_master ("testCode") WHERE "clientId" IS NULL',
+    'CREATE UNIQUE INDEX IF NOT EXISTS test_group_central_name ON test_group (name) WHERE "clientId" IS NULL',
+    'CREATE UNIQUE INDEX IF NOT EXISTS patient_title_central_name ON patient_title (name) WHERE "clientId" IS NULL',
+    // A single-location user from before multi-location tagging keeps their one location.
+    'INSERT INTO client_user_location ("userId", "locationId") SELECT id, "locationId" FROM client_user WHERE "allLocations" = false AND "locationId" IS NOT NULL ON CONFLICT DO NOTHING',
     'ALTER TABLE client_user ADD COLUMN IF NOT EXISTS "locationId" INTEGER REFERENCES client_location(id) ON DELETE SET NULL',
     'ALTER TABLE bill ADD COLUMN IF NOT EXISTS "locationId" INTEGER REFERENCES client_location(id) ON DELETE SET NULL',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "locationId" INTEGER REFERENCES client_location(id) ON DELETE SET NULL',
     // Bills from before a client had locations belong to its Main location.
     'UPDATE bill b SET "locationId" = l.id FROM client_location l WHERE l."clientId" = b."clientId" AND l."isMain" AND b."locationId" IS NULL',
     'UPDATE sample s SET "locationId" = l.id FROM client_location l WHERE l."clientId" = s."clientId" AND l."isMain" AND s."locationId" IS NULL',
+    // Indexes on the columns every lab/billing/report lookup filters or joins
+    // by - Postgres doesn't create them for foreign keys, so without them each
+    // lookup reads the whole table, which gets slower as bills and results grow.
+    'CREATE INDEX IF NOT EXISTS result_sample_id ON result ("sampleId")',
+    'CREATE INDEX IF NOT EXISTS sample_client_id ON sample ("clientId")',
+    'CREATE INDEX IF NOT EXISTS sample_bill_item_id ON sample ("billItemId")',
+    'CREATE INDEX IF NOT EXISTS bill_item_bill_id ON bill_item ("billId")',
+    'CREATE INDEX IF NOT EXISTS bill_client_created ON bill ("clientId", "createdAt")',
+    'CREATE INDEX IF NOT EXISTS report_sample_id ON report ("sampleId")',
+    'CREATE INDEX IF NOT EXISTS parameter_master_test_id ON parameter_master ("testId")',
+    'CREATE INDEX IF NOT EXISTS parameter_normal_range_parameter_id ON parameter_normal_range ("parameterId")',
+    'CREATE INDEX IF NOT EXISTS patient_client_id ON patient ("clientId")',
+    // Barcode Received step (per client) - see Client.requireBarcodeReceive.
+    'ALTER TABLE client ADD COLUMN IF NOT EXISTS "requireBarcodeReceive" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedAt" TIMESTAMPTZ',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedBy" VARCHAR(255)',
+    'ALTER TABLE client ADD COLUMN IF NOT EXISTS "barcodePrefix" VARCHAR(3)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS client_barcode_prefix ON client ("barcodePrefix")',
   ].join(';\n'));
+  // The new RECEIVED sample status - its own statement, as Postgres adds an enum
+  // value outside a multi-statement batch. IF NOT EXISTS: safe on every boot.
+  await sequelize.query('ALTER TYPE "enum_sample_status" ADD VALUE IF NOT EXISTS \'RECEIVED\' AFTER \'COLLECTED\'');
+  // The built-in roles (client and Chief Admin side) must exist as Role rows to be assignable.
+  // clientId null = built-in; a lab's own roles carry its clientId.
+  for (const name of new Set([...ALL_ROLES, ...ALL_CHIEF_ADMIN_ROLES])) await Role.findOrCreate({ where: { name, clientId: null } }); // eslint-disable-line no-await-in-loop
   await ensureFirstChiefAdmin();
-  await seedDefaultPatientTitles();
   await backfillStoredFiles();
   await sequelize.query("ALTER TYPE enum_report_status ADD VALUE IF NOT EXISTS 'REVOKED'");
   await backfillSystemUsers();
@@ -154,7 +206,7 @@ async function start() {
     expireOverdueSubscriptions().catch((err) => console.error('expireOverdueSubscriptions failed:', err));
   }, 24 * 60 * 60 * 1000);
 
-  app.listen(PORT, () => console.log(`HMS/LIMS API listening on port ${PORT}`));
+  app.listen(PORT, () => console.log(`Velixa VLIMS API listening on port ${PORT}`));
 }
 
 start().catch((err) => {

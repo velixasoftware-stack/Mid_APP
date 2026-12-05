@@ -62,6 +62,15 @@ const RoleScreenDefault = sequelize.define('RoleScreenDefault', {
   ...AUDIT_FIELDS,
 }, { tableName: 'role_screen_default' });
 
+// Chief Admin side: which Chief Admin screens a sales role (MARKETING,
+// MARKETING_LEAD) gets - set by ADMIN. No row = the built-in list in utils/roles.js.
+const ChiefAdminRoleScreen = sequelize.define('ChiefAdminRoleScreen', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  role: { type: DataTypes.STRING, unique: true, allowNull: false },
+  screens: { type: DataTypes.JSON, allowNull: false, defaultValue: [] },
+  ...AUDIT_FIELDS,
+}, { tableName: 'chief_admin_role_screen' });
+
 // Per-client override - lets each client's own ADMIN restrict which screens
 // their FRONT_OFFICE/LAB_USER/MANAGER/MASTER_MANAGER staff can see.
 const ClientRoleScreen = sequelize.define('ClientRoleScreen', {
@@ -82,6 +91,9 @@ const ClientRoleScreen = sequelize.define('ClientRoleScreen', {
 const Client = sequelize.define('Client', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   clientCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  // The lab's own web address: "care" -> care.thevelixa.in. Login on that URL
+  // needs no client code - the server finds the client from it (utils/tenant.js).
+  subdomain: { type: DataTypes.STRING(63), unique: true, allowNull: false },
   clientName: { type: DataTypes.STRING, allowNull: false },
   mobile: { type: DataTypes.STRING },
   email: { type: DataTypes.STRING },
@@ -143,6 +155,12 @@ const Client = sequelize.define('Client', {
   // still override per bill). 0 (the default) means this clinic doesn't
   // charge GST at all - most diagnostic labs are tax-exempt, so this is opt-in.
   defaultGstPercent: { type: DataTypes.DECIMAL(5, 2), allowNull: false, defaultValue: 0 },
+  // Lab workflow: a sample must be scanned in on "Barcode Received" after
+  // collection, before results can be entered. Off = Collected -> Result entry.
+  requireBarcodeReceive: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // 3-letter start of this client's sample barcodes (ABC0000001 ...), assigned
+  // once - unique across clients (see utils/barcode.js).
+  barcodePrefix: { type: DataTypes.STRING(3), unique: true },
   ...AUDIT_FIELDS,
 }, { tableName: 'client' });
 
@@ -185,10 +203,20 @@ const ClientPayment = sequelize.define('ClientPayment', {
 // ---- ROLE / PERMISSION -----------------------------------------------------
 const Role = sequelize.define('Role', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  name: { type: DataTypes.STRING, unique: true, allowNull: false },
-  // FRONT_OFFICE | LAB_USER | MANAGER | MASTER_MANAGER | ADMIN
+  name: { type: DataTypes.STRING, allowNull: false },
+  // Null = a built-in role (ADMIN, FRONT_OFFICE ... and the Chief Admin roles).
+  // Set = a role a client's ADMIN created for its own staff; only that client sees it.
+  clientId: { type: DataTypes.INTEGER, references: { model: 'client', key: 'id' }, onDelete: 'CASCADE' },
+  // A client-created role's screens (keys from utils/roles.js ALL_SCREEN_KEYS).
+  screens: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
   ...AUDIT_FIELDS,
-}, { tableName: 'role_master' });
+}, {
+  tableName: 'role_master',
+  indexes: [
+    { unique: true, fields: ['clientId', 'name'] },
+    { unique: true, fields: ['name'], where: { clientId: null }, name: 'role_master_builtin_name' },
+  ],
+});
 
 const RolePermission = sequelize.define('RolePermission', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
@@ -227,6 +255,10 @@ const ClientUser = sequelize.define('ClientUser', {
   // Where this user may work when the client has several locations: every
   // location (allLocations) or just the one in locationId.
   allLocations: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  // EMPLOYEE (staff) or DOCTOR. A doctor's qualification, designation and
+  // signature print on the reports they release.
+  userType: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'EMPLOYEE' },
+  qualification: { type: DataTypes.STRING },
   ...AUDIT_FIELDS,
 }, {
   tableName: 'client_user',
@@ -242,11 +274,22 @@ const ClientLocation = sequelize.define('ClientLocation', {
   address: { type: DataTypes.STRING },
   isMain: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  // PROCESSING (tests are run here), COLLECTION (a collection centre that
+  // only takes samples) or BOTH.
+  locationType: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'BOTH' },
+  phone: { type: DataTypes.STRING },
   ...AUDIT_FIELDS,
 }, {
   tableName: 'client_location',
   indexes: [{ unique: true, fields: ['clientId', 'name'] }],
 });
+
+// The locations a user is tagged to, when they don't have all locations
+// (ClientUser.allLocations false). A user may be tagged to several.
+const ClientUserLocation = sequelize.define('ClientUserLocation', {
+  userId: { type: DataTypes.INTEGER, primaryKey: true },
+  locationId: { type: DataTypes.INTEGER, primaryKey: true },
+}, { tableName: 'client_user_location', timestamps: false });
 
 // A non-Main location's own price for a test, replacing the Main price there.
 const ClientLocationTestPrice = sequelize.define('ClientLocationTestPrice', {
@@ -266,9 +309,12 @@ const ClientLocationTestPrice = sequelize.define('ClientLocationTestPrice', {
 // is its own action rather than an implicit side effect of creating a test.
 const TestGroup = sequelize.define('TestGroup', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  name: { type: DataTypes.STRING, allowNull: false, unique: true },
+  name: { type: DataTypes.STRING, allowNull: false },
+  // Every client keeps its own masters (groups, tests, parameters, titles).
+  // null = the central (Chief Admin) master; set = that lab's own.
+  clientId: { type: DataTypes.INTEGER, allowNull: true, references: { model: 'client', key: 'id' }, onDelete: 'CASCADE' },
   ...AUDIT_FIELDS,
-}, { tableName: 'test_group' });
+}, { tableName: 'test_group', indexes: [{ unique: true, fields: ['clientId', 'name'] }] });
 
 // Uploaded images (logos, letterheads, signatures) - the permanent copy, as
 // the host's disk is wiped on every deploy/restart (see utils/fileStore.js).
@@ -287,16 +333,21 @@ const StoredFile = sequelize.define('StoredFile', {
 // itself, so deleting a title here never changes an existing patient.
 const PatientTitle = sequelize.define('PatientTitle', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  name: { type: DataTypes.STRING, allowNull: false, unique: true },
+  name: { type: DataTypes.STRING, allowNull: false },
+  // null = the central (Chief Admin) master; set = that lab's own.
+  clientId: { type: DataTypes.INTEGER, allowNull: true, references: { model: 'client', key: 'id' }, onDelete: 'CASCADE' },
   sequence: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 }, // dropdown order
   // Gender billing selects automatically when this title is picked (null = leave it as is, e.g. "Dr.").
   gender: { type: DataTypes.STRING },
   ...AUDIT_FIELDS,
-}, { tableName: 'patient_title' });
+}, { tableName: 'patient_title', indexes: [{ unique: true, fields: ['clientId', 'name'] }] });
 
 const TestMaster = sequelize.define('TestMaster', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  testCode: { type: DataTypes.STRING, unique: true, allowNull: false },
+  // Unique within one client only - each client numbers its own tests.
+  testCode: { type: DataTypes.STRING, allowNull: false },
+  // null = the central (Chief Admin) master; set = that lab's own.
+  clientId: { type: DataTypes.INTEGER, allowNull: true, references: { model: 'client', key: 'id' }, onDelete: 'CASCADE' },
   testName: { type: DataTypes.STRING, allowNull: false },
   // Free-text grouping (e.g. "Haematology", "Biochemistry") so the Test
   // Parameters screen can filter tests by group; left blank a test is just
@@ -314,7 +365,7 @@ const TestMaster = sequelize.define('TestMaster', {
   interpretation: { type: DataTypes.TEXT },
   active: { type: DataTypes.BOOLEAN, defaultValue: true },
   ...AUDIT_FIELDS,
-}, { tableName: 'test_master' });
+}, { tableName: 'test_master', indexes: [{ unique: true, fields: ['clientId', 'testCode'] }] });
 
 // clientId is null for a universal parameter (created by Chief Admin, shared
 // across every client) and set for a parameter a client added for themselves
@@ -603,6 +654,153 @@ const ReferralDoctor = sequelize.define('ReferralDoctor', {
   indexes: [{ unique: true, fields: ['clientId', 'name'] }],
 });
 
+// ===== CLIENT MESSAGING (WhatsApp / SMS / Gmail) ============================
+// One row per client, set by Chief Admin: the client's own accounts for each
+// channel and which automatic messages go out (bill generated, report
+// released). JSON columns keep each channel's settings together:
+//   whatsapp: { enabled, phoneNumberId, accessToken, language, templateBill, templateReport }
+//   sms:      { enabled, method, url, body, contentType, headers, senderId, dltTemplateBill, dltTemplateReport }
+//   email:    { enabled, gmailAddress, appPassword, fromName }
+//   events:   { BILL_CREATED: { whatsapp, sms, email, text }, REPORT_RELEASED: { ... } }
+// usePlatformFallback: a channel switched on but without the client's own
+// account sends through the platform account (Chief Admin > Integrations).
+const ClientNotificationConfig = sequelize.define('ClientNotificationConfig', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false, unique: true },
+  whatsapp: { type: DataTypes.JSON, allowNull: false, defaultValue: {} },
+  sms: { type: DataTypes.JSON, allowNull: false, defaultValue: {} },
+  email: { type: DataTypes.JSON, allowNull: false, defaultValue: {} },
+  events: { type: DataTypes.JSON, allowNull: false, defaultValue: {} },
+  usePlatformFallback: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  ...AUDIT_FIELDS,
+}, { tableName: 'client_notification_config' });
+
+// Every automatic/test message attempt - shown to Chief Admin per client.
+const NotificationLog = sequelize.define('NotificationLog', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  billId: { type: DataTypes.INTEGER },
+  event: { type: DataTypes.STRING, allowNull: false }, // BILL_CREATED | REPORT_RELEASED | TEST
+  channel: { type: DataTypes.STRING, allowNull: false }, // WHATSAPP | SMS | EMAIL
+  recipient: { type: DataTypes.STRING },
+  status: { type: DataTypes.STRING, allowNull: false }, // SENT | FAILED | SKIPPED
+  detail: { type: DataTypes.TEXT },
+  ...AUDIT_FIELDS,
+}, { tableName: 'notification_log', indexes: [{ fields: ['clientId', 'createdAt'] }] });
+
+// ===== LAB INTEGRATION: analyzer interface + barcode labels ==================
+// Per client, set by Chief Admin / Marketing Lead (Lab Integration screen).
+// The lab's middleware (Mirth Connect etc.) authenticates with an API key
+// (only its SHA-256 hash is stored) to pull orders and post results.
+// labels: QZ Tray raw printing (ZPL for Zebra / TSPL for TSC) at collection:
+//   { enabled, printerName, language, widthMm, heightMm, dpi, copies, autoPrint, fields: {...} }
+const LabIntegrationConfig = sequelize.define('LabIntegrationConfig', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false, unique: true },
+  interfaceEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  apiKeyHash: { type: DataTypes.STRING },
+  apiKeyHint: { type: DataTypes.STRING }, // last 4 characters, to recognise the key
+  apiKeyCreatedAt: { type: DataTypes.DATE },
+  lastContactAt: { type: DataTypes.DATE }, // last time the middleware called in
+  labels: { type: DataTypes.JSON, allowNull: false, defaultValue: {} },
+  ...AUDIT_FIELDS,
+}, { tableName: 'lab_integration_config' });
+
+// An analyzer connected through the middleware (e.g. "Sysmex XN-350").
+// code: how the middleware names it in API calls (e.g. "XN350").
+const LabInstrument = sequelize.define('LabInstrument', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  name: { type: DataTypes.STRING, allowNull: false },
+  code: { type: DataTypes.STRING, allowNull: false },
+  protocol: { type: DataTypes.STRING, allowNull: false, defaultValue: 'ASTM' }, // ASTM | HL7 - what the analyzer speaks to the middleware
+  connection: { type: DataTypes.STRING }, // free text, e.g. "RS-232 COM3" / "TCP 192.168.1.20:5000"
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  ...AUDIT_FIELDS,
+}, { tableName: 'lab_instrument', indexes: [{ unique: true, fields: ['clientId', 'code'] }] });
+
+// LIMS <-> analyzer code mapping for one instrument: a test (order code) or a
+// parameter (result code), e.g. CBC -> "CBC", Hemoglobin -> "HGB".
+const LabInstrumentCode = sequelize.define('LabInstrumentCode', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  instrumentId: { type: DataTypes.INTEGER, allowNull: false },
+  kind: { type: DataTypes.STRING, allowNull: false }, // TEST | PARAMETER
+  testId: { type: DataTypes.INTEGER },
+  parameterId: { type: DataTypes.INTEGER },
+  analyzerCode: { type: DataTypes.STRING, allowNull: false },
+  ...AUDIT_FIELDS,
+}, { tableName: 'lab_instrument_code', indexes: [{ fields: ['instrumentId'] }] });
+
+// Every order sent to / result received from the middleware.
+const LabInterfaceLog = sequelize.define('LabInterfaceLog', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  instrumentCode: { type: DataTypes.STRING },
+  direction: { type: DataTypes.STRING, allowNull: false }, // ORDER_OUT | RESULT_IN
+  barcode: { type: DataTypes.STRING },
+  status: { type: DataTypes.STRING, allowNull: false }, // OK | PARTIAL | REJECTED | ERROR
+  detail: { type: DataTypes.TEXT },
+  ...AUDIT_FIELDS,
+}, { tableName: 'lab_interface_log', indexes: [{ fields: ['clientId', 'createdAt'] }] });
+
+// ===== REFERRAL DOCTOR COMMISSION ===========================================
+// A clinic's commission for a referral doctor: testId null = the doctor's
+// default for every test, set = that test's own rate (overrides the default).
+// rateType PERCENT (of the test's price after the bill's discount) or FIXED (₹
+// per test). The patient never sees it - billing is unchanged. Plain id
+// columns (no foreign keys) so a Client Data Reset of doctors/bills is never
+// blocked by commission history.
+const DoctorCommissionRate = sequelize.define('DoctorCommissionRate', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  doctorId: { type: DataTypes.INTEGER, allowNull: false },
+  testId: { type: DataTypes.INTEGER },
+  rateType: { type: DataTypes.STRING, allowNull: false, defaultValue: 'PERCENT' }, // PERCENT | FIXED
+  rate: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 },
+  ...AUDIT_FIELDS,
+}, { tableName: 'doctor_commission_rate', indexes: [{ fields: ['clientId', 'doctorId'] }] });
+
+// One doctor's commission for one period (a week or a month): GENERATED, then
+// PAID once handed over. Its lines are the billed tests it covers.
+const CommissionStatement = sequelize.define('CommissionStatement', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  doctorId: { type: DataTypes.INTEGER, allowNull: false },
+  doctorName: { type: DataTypes.STRING, allowNull: false }, // kept as it was when generated
+  statementNo: { type: DataTypes.STRING, allowNull: false },
+  periodType: { type: DataTypes.STRING, allowNull: false }, // WEEK | MONTH
+  fromDate: { type: DataTypes.DATEONLY, allowNull: false },
+  toDate: { type: DataTypes.DATEONLY, allowNull: false },
+  billCount: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  testCount: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  totalAmount: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 }, // tests' value after discount
+  totalCommission: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0 },
+  status: { type: DataTypes.STRING, allowNull: false, defaultValue: 'GENERATED' }, // GENERATED | PAID
+  paidAt: { type: DataTypes.DATEONLY },
+  paymentMode: { type: DataTypes.STRING },
+  paymentReference: { type: DataTypes.STRING },
+  notes: { type: DataTypes.STRING },
+  ...AUDIT_FIELDS,
+}, { tableName: 'commission_statement', indexes: [{ fields: ['clientId', 'fromDate'] }] });
+
+// billItemId is unique: a billed test is paid commission in one statement only.
+const CommissionStatementLine = sequelize.define('CommissionStatementLine', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  billItemId: { type: DataTypes.INTEGER, allowNull: false, unique: true },
+  billId: { type: DataTypes.INTEGER, allowNull: false },
+  billNo: { type: DataTypes.STRING },
+  billDate: { type: DataTypes.DATE },
+  patientName: { type: DataTypes.STRING },
+  testCode: { type: DataTypes.STRING },
+  testName: { type: DataTypes.STRING },
+  price: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 }, // the test's billed price
+  netAmount: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 }, // after its share of the bill discount
+  rateType: { type: DataTypes.STRING },
+  rate: { type: DataTypes.DECIMAL(10, 2) },
+  commission: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 },
+  ...AUDIT_FIELDS,
+}, { tableName: 'commission_statement_line' });
+
 const Bill = sequelize.define('Bill', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   billNo: { type: DataTypes.STRING, allowNull: false },
@@ -699,13 +897,17 @@ const Sample = sequelize.define('Sample', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   barcode: { type: DataTypes.STRING, unique: true, allowNull: false },
   status: {
-    type: DataTypes.ENUM('PENDING_COLLECTION', 'COLLECTED', 'RESULT_ENTERED', 'VERIFIED', 'RELEASED', 'CANCELLED'),
+    // RECEIVED: the barcode was scanned in at the lab (Barcode Received) - only
+    // for clients with requireBarcodeReceive; others go COLLECTED -> RESULT_ENTERED.
+    type: DataTypes.ENUM('PENDING_COLLECTION', 'COLLECTED', 'RECEIVED', 'RESULT_ENTERED', 'VERIFIED', 'RELEASED', 'CANCELLED'),
     allowNull: false,
     defaultValue: 'PENDING_COLLECTION',
   },
   collectedAt: { type: DataTypes.DATE },
   // Audit trail of the lab steps (who + when), shown on Reports > Lab Details.
   collectedBy: { type: DataTypes.STRING },
+  receivedAt: { type: DataTypes.DATE },
+  receivedBy: { type: DataTypes.STRING },
   resultEnteredAt: { type: DataTypes.DATE },
   resultEnteredBy: { type: DataTypes.STRING },
   // Optional per-test remarks printed on the report under "Remarks".
@@ -809,6 +1011,8 @@ Client.hasMany(ClientLocation, { foreignKey: 'clientId', onDelete: 'CASCADE' });
 ClientLocation.belongsTo(Client, { foreignKey: 'clientId' });
 ClientLocation.hasMany(ClientUser, { foreignKey: 'locationId' });
 ClientUser.belongsTo(ClientLocation, { foreignKey: 'locationId' });
+ClientUser.belongsToMany(ClientLocation, { through: ClientUserLocation, as: 'AllowedLocations', foreignKey: 'userId', otherKey: 'locationId' });
+ClientLocation.belongsToMany(ClientUser, { through: ClientUserLocation, as: 'TaggedUsers', foreignKey: 'locationId', otherKey: 'userId' });
 ClientLocation.hasMany(ClientLocationTestPrice, { foreignKey: 'locationId', onDelete: 'CASCADE' });
 ClientLocationTestPrice.belongsTo(ClientLocation, { foreignKey: 'locationId' });
 TestMaster.hasMany(ClientLocationTestPrice, { foreignKey: 'testId', onDelete: 'CASCADE' });
@@ -963,6 +1167,9 @@ Report.belongsTo(ClientUser, { foreignKey: 'releasedByUserId', as: 'ReleasedByUs
 Client.hasMany(Ticket, { foreignKey: 'clientId', onDelete: 'CASCADE' });
 Ticket.belongsTo(Client, { foreignKey: 'clientId' });
 
+CommissionStatement.hasMany(CommissionStatementLine, { foreignKey: { name: 'statementId', allowNull: false }, onDelete: 'CASCADE' });
+CommissionStatementLine.belongsTo(CommissionStatement, { foreignKey: 'statementId' });
+
 // ===== AUDIT HOOKS ===========================================================
 // Applied globally so createdBy/updatedBy are stamped on every model above
 // without every controller having to remember to set them.
@@ -1014,6 +1221,7 @@ module.exports = {
   NotificationSetting,
   NotificationTemplate,
   RoleScreenDefault,
+  ChiefAdminRoleScreen,
   ClientRoleScreen,
   Client,
   ClientSubscription,
@@ -1022,6 +1230,7 @@ module.exports = {
   RolePermission,
   ClientUser,
   ClientLocation,
+  ClientUserLocation,
   ClientLocationTestPrice,
   TestGroup,
   StoredFile,
@@ -1039,6 +1248,15 @@ module.exports = {
   Package,
   Patient,
   ReferralDoctor,
+  DoctorCommissionRate,
+  CommissionStatement,
+  CommissionStatementLine,
+  ClientNotificationConfig,
+  NotificationLog,
+  LabIntegrationConfig,
+  LabInstrument,
+  LabInstrumentCode,
+  LabInterfaceLog,
   Payor,
   PayorTestPrice,
   PayorInvoice,

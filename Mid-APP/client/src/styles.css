@@ -26,6 +26,9 @@ h4 { font-size: 13.5px; margin: 0 0 8px; }
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  /* Stays put while the screen beside it scrolls; a menu taller than the
+     window scrolls on its own. (Phones: the slide-out menu below.) */
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box;
 }
 .sidebar nav { flex: 1; }
 .sidebar-footer-brand {
@@ -665,15 +668,23 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #60a5fa
 .report-unit-pad { padding-top: 10px; }
 .report-test-block .report-remarks { margin-top: 0; padding-top: 10px; }
 .report-param-table { table-layout: fixed; }
-.report-param-table th:nth-child(1), .report-param-table td:nth-child(1) { width: 38%; }
-.report-param-table th:nth-child(2), .report-param-table td:nth-child(2) { width: 20%; }
-.report-param-table th:nth-child(3), .report-param-table td:nth-child(3) { width: 16%; }
+.report-param-table th:nth-child(1), .report-param-table td:nth-child(1) { width: 34%; }
+.report-param-table th:nth-child(2), .report-param-table td:nth-child(2) { width: 16%; }
+.report-param-table th:nth-child(3), .report-param-table td:nth-child(3) { width: 28%; }
 .report-param-table td { overflow-wrap: anywhere; }
 
 /* Printed lab report: real A4 pages, each repeating the letterhead + patient
    details. Hidden on screen; the continuous .report-screen-only sheet is
    hidden in print instead. */
 .report-print-pages { display: none; }
+/* Full-page letterhead: the screen preview shows the same A4 pages that print,
+   each with its own letterhead, so nothing runs over the footer artwork. */
+@media screen {
+  .report-print-pages.report-screen-paged { display: block; overflow-x: auto; padding-bottom: 8px; }
+  .report-screen-paged .report-print-page {
+    margin: 0 auto 16px; border-radius: 2px; box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+  }
+}
 /* A4 paper is set by LabReport itself (a <style> it renders only while the
    report is open), not a named page: Chrome breaks to a new sheet when the
    page name changes, which printed an empty sheet after the report for the
@@ -1762,3 +1773,78 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #60a5fa
 }
 .link-btn { background: none; border: 0; padding: 0; color: #2563eb; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
 .link-btn:hover { text-decoration: underline; }
+
+/* Lab report: the parameter's testing method, in its own column. */
+.report-param-table td.report-param-method { font-size: 11.5px; color: #475569; }
+
+/* Doctor Commission: printing an open statement prints just the statement. */
+@media print {
+  body:has(.commission-statement) .main-content > div > :not(.card:has(.commission-statement)) { display: none !important; }
+  body:has(.commission-statement) .card:has(.commission-statement) > :not(.modal-backdrop) { display: none !important; }
+  body:has(.commission-statement) .modal-backdrop { position: static !important; background: none !important; padding: 0 !important; }
+  body:has(.commission-statement) .commission-statement { box-shadow: none !important; margin: 0 !important; max-width: none !important; }
+}
+
+/* Barcode Received status (clients using the receive step). */
+.status-pill.RECEIVED { background: #ede9fe; color: #5b21b6; }
+.status-pill.RECEIVED .dot, .legend-item.RECEIVED .dot, .test-chip.RECEIVED .dot { background: #8b5cf6; }
+.seg.RECEIVED { background: #8b5cf6; }
+.badge.RECEIVED { background: #ede9fe; color: #5b21b6; }
+
+/* Orders > Audit trail: printing prints just the trail. */
+@media print {
+  body:has(.audit-trail) .main-content > div > :not(.audit-trail-backdrop) { display: none !important; }
+  body:has(.audit-trail) .audit-trail-backdrop { position: static !important; background: none !important; padding: 0 !important; }
+  body:has(.audit-trail) .audit-trail { box-shadow: none !important; margin: 0 !important; max-width: none !important; }
+}
+
+/* Phones: a full-page-letterhead report shows whole A4 pages scaled to the
+   screen (LabReport sets --report-zoom), instead of a cut-off page. */
+@media screen and (max-width: 840px) {
+  .report-screen-paged { overflow-x: hidden !important; }
+  .report-screen-paged .report-print-page { zoom: var(--report-zoom, 1); }
+}
+
+/* Phones: a slimmer top bar - smaller buttons, Logout as its icon only. */
+@media screen and (max-width: 600px) {
+  .topbar { gap: 6px; margin-bottom: 10px; }
+  .topbar-right { gap: 8px; }
+  .topbar-right > button, .topbar-left > button:not(.hamburger-btn) { padding: 6px 10px; font-size: 13px; }
+  .topbar-right > button.secondary:last-child { font-size: 0; padding: 7px 9px; }
+  .topbar-right > button.secondary:last-child svg { width: 17px; height: 17px; }
+}
+
+/* ---- Lab app shell (the lab's own name in the logo's place) ---- */
+.lab-shell { background: #f4f7fc; }
+.lab-shell .sidebar {
+  width: 236px;
+  background: linear-gradient(180deg, #0b2557 0%, #0d2a63 60%, #0b2353 100%);
+  padding: 18px 12px 14px;
+}
+.lab-brand { padding: 4px 8px 16px; margin-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.1); text-align: center; }
+.lab-brand-name {
+  font-size: 22px; font-weight: 800; line-height: 1.15; color: #fff;
+  letter-spacing: -0.2px; overflow-wrap: anywhere;
+}
+.lab-brand-sub { margin-top: 4px; font-size: 13px; font-weight: 700; color: #cfe0ff; letter-spacing: 0.04em; }
+.lab-shell .nav-group-label { color: #8fa6d6; }
+.lab-shell .sidebar nav a { color: #e6eeff; font-size: 13.5px; padding: 8px 11px; border-radius: 9px; margin-bottom: 2px; }
+.lab-shell .sidebar nav a svg { width: 17px; height: 17px; color: #e6eeff !important; }
+.lab-shell .sidebar nav a:hover { background: rgba(255, 255, 255, 0.08) !important; color: #fff !important; }
+.lab-shell .sidebar nav a.active {
+  background: linear-gradient(90deg, #1d6ff2, #2b86f5) !important; color: #fff !important;
+  box-shadow: 0 6px 14px rgba(29, 111, 242, 0.35);
+}
+.lab-shell .sidebar nav a.active svg { color: #fff !important; }
+.lab-support {
+  display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 12px 12px;
+  border-radius: 12px; background: linear-gradient(90deg, #1d6ff2, #2b86f5);
+  color: #fff; text-decoration: none; box-shadow: 0 6px 14px rgba(29, 111, 242, 0.3);
+}
+.lab-support:hover { filter: brightness(1.07); }
+.lab-support strong { display: block; font-size: 15px; line-height: 1.2; }
+.lab-support small { display: block; font-size: 11px; opacity: 0.9; }
+.lab-powered { margin-top: 8px; text-align: center; font-size: 10.5px; color: #8fa6d6; }
+/* Lab shell: a bigger, easier-to-read clock */
+.lab-shell .main-content > .topbar .topbar-clock { font-size: 16px; font-weight: 700; padding: 7px 16px; gap: 8px; color: #0b2a6f; background: #fff; box-shadow: 0 2px 10px rgba(15, 40, 90, .08); }
+.lab-shell .main-content > .topbar .topbar-clock svg { width: 18px; height: 18px; color: #2563eb; }

@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Icon } from '../../components/Icons';
 import { StatusLegend, TestStatusSummary, TestStatusDetail } from '../../components/TestStatus';
 import { doctorLabel, patientLabel } from '../../utils/format';
+import AuditTrail from '../../components/AuditTrail';
 
 const REFUND_MODES = ['Cash', 'Card', 'UPI', 'Insurance'];
 
@@ -20,7 +21,9 @@ function todayISO() {
 export default function Orders() {
   const navigate = useNavigate();
   const { auth } = useAuth();
-  const canConfigure = auth?.user?.roles?.includes('ADMIN') || auth?.user?.roles?.includes('MANAGER');
+  // Changing the settings needs the 'order-settings' screen (ADMIN always has it).
+  const canConfigure = !!auth?.user?.isAdmin || (auth?.user?.screens || []).includes('order-settings');
+  const [auditBillId, setAuditBillId] = useState(null); // order whose audit trail is open
   const [settings, setSettings] = useState(null); // { allowBillCancellationRefund, refundAllowedDays, allowPostBillingDiscount, postDiscountAllowedDays }
   const [settingsForm, setSettingsForm] = useState({ refundAllowedDays: '0', postDiscountAllowedDays: '0', defaultGstPercent: '0' });
   const [showSettings, setShowSettings] = useState(false);
@@ -221,7 +224,8 @@ export default function Orders() {
           {canConfigure && <button type="button" onClick={() => setShowSettings(true)}>⚙ Settings</button>}
         </div>
       </div>
-      <StatusLegend />
+      <StatusLegend showReceived={!!settings?.requireBarcodeReceive} />
+      {auditBillId && <AuditTrail billId={auditBillId} onClose={() => setAuditBillId(null)} />}
       <table className="orders-table">
         <thead>
           <tr>
@@ -272,6 +276,9 @@ export default function Orders() {
                       <Icon name="percent" size={15} />
                     </button>
                   )}
+                  <button className="icon-btn" title="Audit trail" aria-label="Audit trail" onClick={() => setAuditBillId(b.id)}>
+                    <Icon name="clock" size={15} />
+                  </button>
                   </div>
                 </td>
               </tr>
@@ -298,6 +305,20 @@ export default function Orders() {
             </p>
             {settings ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+                  <div>
+                    <strong>Barcode Received step (Laboratory)</strong>
+                    <div style={{ fontSize: 12, color: '#64748b' }}>
+                      {settings.requireBarcodeReceive
+                        ? 'On: Collection → Barcode Received → Result entry → Verify → Release.'
+                        : 'Off: Collection → Result entry → Verify → Release.'}
+                    </div>
+                  </div>
+                  <button type="button" onClick={() => toggleSetting('requireBarcodeReceive', 'Barcode Received step')} disabled={settingsSaving}>
+                    {settingsSaving ? 'Saving…' : settings.requireBarcodeReceive ? 'Disable' : 'Enable'}
+                  </button>
+                </div>
+
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
                   <div>
                     <strong>Bill Cancellation & Refund</strong>

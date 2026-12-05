@@ -8,6 +8,8 @@ const { locationWhere } = require('../utils/location');
 const { buildParameterInsight } = require('../utils/trendInsights');
 const { resolveNormalRange, printedRangeText } = require('../utils/normalRange');
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
+const { queueReportReadyIfComplete } = require('../utils/clientNotify');
+const { buildReportPdf } = require('../utils/reportPdf');
 const { sortParameters, sortResultsByParameter } = require('../utils/parameterOrder');
 const { getCurrentActor } = require('../utils/auditContext');
 const { fastingPostLunchConflict } = require('../utils/testType');
@@ -20,6 +22,10 @@ const { hiddenKey, hiddenParameterKeys } = require('../utils/hiddenParameters');
 // TestMaster.AssignedParameters in models/index.js) - merged into
 // ParameterMasters by withResolvedRanges below, so result entry shows them
 // exactly like the test's own parameters.
+// separate: true loads a test's own parameters and a sample's results in their
+// own queries instead of joining them all into one: joined, every sample came
+// back once per (parameter x assigned parameter x result) combination - 11
+// samples took ~9s; separate, ~0.25s with identical data.
 function buildSampleIncludes(clientId) {
   const paramWhere = { active: true, [Op.or]: [{ clientId: null }, { clientId }] };
   return [
@@ -29,7 +35,7 @@ function buildSampleIncludes(clientId) {
         {
           model: TestMaster,
           include: [
-            { model: ParameterMaster, where: paramWhere, required: false },
+            { model: ParameterMaster, where: paramWhere, required: false, separate: true },
             { model: ParameterMaster, as: 'AssignedParameters', where: paramWhere, required: false, through: { attributes: [] } },
           ],
         },
@@ -37,7 +43,7 @@ function buildSampleIncludes(clientId) {
       ],
     },
     Report,
-    { model: Result, include: [ParameterMaster] },
+    { model: Result, include: [ParameterMaster], separate: true },
   ];
 }
 
@@ -63,29 +69,35 @@ async function attachNormalRanges(parameterMasters, clientId) {
  */
 // hidden: this client's removed universal parameters (hiddenParameterKeys) -
 // pass it in when resolving many samples so it's fetched only once.
-async function withResolvedRanges(sampleJson, hidden) {
+// Merges a sample's test parameters (own + assigned, minus ones this clinic
+// removed) into BillItem.TestMaster.ParameterMasters. No database access.
+function mergeSampleParameters(sampleJson, hiddenKeys) {
+  const testMaster = sampleJson.BillItem?.TestMaster;
+  if (!testMaster) return;
+  const owned = testMaster.ParameterMasters || [];
+  const ownedIds = new Set(owned.map((p) => p.id));
+  const assigned = (testMaster.AssignedParameters || []).filter((p) => !ownedIds.has(p.id));
+  // A parameter this clinic removed from the test is left out - unless this
+  // sample already has a result for it, so nothing entered disappears.
+  const withResult = new Set((sampleJson.Results || []).map((r) => r.parameterId));
+  testMaster.ParameterMasters = sortParameters([...owned, ...assigned])
+    .filter((p) => withResult.has(p.id) || !hiddenKeys.has(hiddenKey(testMaster.id, p.id)));
+  delete testMaster.AssignedParameters;
+}
+
+// rangesAttached: the caller already ran attachNormalRanges over these
+// samples' parameters in one go (listSamples) - skip the per-sample lookup.
+async function withResolvedRanges(sampleJson, hidden, { rangesAttached = false } = {}) {
   const patient = sampleJson.BillItem?.Bill?.Patient;
   const age = patient?.age;
   const gender = patient?.gender;
   const ageUnit = patient?.ageUnit;
 
-  const testMaster = sampleJson.BillItem?.TestMaster;
-  if (testMaster) {
-    const owned = testMaster.ParameterMasters || [];
-    const ownedIds = new Set(owned.map((p) => p.id));
-    const assigned = (testMaster.AssignedParameters || []).filter((p) => !ownedIds.has(p.id));
-    // A parameter this clinic removed from the test is left out - unless this
-    // sample already has a result for it, so nothing entered disappears.
-    const hiddenKeys = hidden || await hiddenParameterKeys(sampleJson.clientId);
-    const withResult = new Set((sampleJson.Results || []).map((r) => r.parameterId));
-    testMaster.ParameterMasters = sortParameters([...owned, ...assigned])
-      .filter((p) => withResult.has(p.id) || !hiddenKeys.has(hiddenKey(testMaster.id, p.id)));
-    delete testMaster.AssignedParameters;
-  }
+  if (!rangesAttached) mergeSampleParameters(sampleJson, hidden || await hiddenParameterKeys(sampleJson.clientId));
 
   const params = sampleJson.BillItem?.TestMaster?.ParameterMasters;
   if (Array.isArray(params) && params.length > 0) {
-    await attachNormalRanges(params, sampleJson.clientId);
+    if (!rangesAttached) await attachNormalRanges(params, sampleJson.clientId);
     for (const p of params) {
       const resolved = resolveNormalRange(p, age, gender, ageUnit);
       p.normalRangeLow = resolved.normalRangeLow;
@@ -106,7 +118,13 @@ async function listSamples(req, res) {
 
   const samples = await Sample.findAll({ where, include: buildSampleIncludes(clientId), order: [['createdAt', 'DESC']] });
   const hidden = await hiddenParameterKeys(clientId);
-  const withRanges = await Promise.all(samples.map((s) => withResolvedRanges(s.toJSON(), hidden)));
+  // Every sample's parameters get their ranges from ONE lookup (a few queries
+  // in total), not one lookup per sample - each lookup is a round trip to the
+  // database, and a busy lab screen lists hundreds of samples.
+  const jsons = samples.map((s) => s.toJSON());
+  jsons.forEach((j) => mergeSampleParameters(j, hidden));
+  await attachNormalRanges(jsons.flatMap((j) => j.BillItem?.TestMaster?.ParameterMasters || []), clientId);
+  const withRanges = await Promise.all(jsons.map((j) => withResolvedRanges(j, hidden, { rangesAttached: true })));
   // canRevoke: released and still inside the revoke window - the lab screen
   // offers Revoke only for these (the server re-checks on revoke anyway).
   for (const s of withRanges) s.canRevoke = !revokeBlockReason(s);
@@ -162,6 +180,44 @@ async function collectSamples(req, res) {
   return res.json({ collected: ids.length });
 }
 
+// POST /api/lab/receive  { barcodes?: [..], sampleIds?: [..] }
+// Barcode Received: the lab scans in collected samples (a scanner types the
+// barcode + Enter). Each one moves COLLECTED -> RECEIVED; anything else is
+// reported back (not found, not collected yet, already received ...).
+async function receiveSamples(req, res) {
+  const { clientId } = req.user;
+  const barcodes = [...new Set((req.body.barcodes || []).map((b) => String(b || '').trim()).filter(Boolean))];
+  const ids = [...new Set((req.body.sampleIds || []).map(Number).filter(Boolean))];
+  if (barcodes.length === 0 && ids.length === 0) return res.status(400).json({ message: 'Scan or enter a barcode' });
+
+  const where = { clientId, ...locationWhere(req) };
+  const or = [];
+  if (barcodes.length) or.push({ barcode: barcodes });
+  if (ids.length) or.push({ id: ids });
+  const samples = await Sample.findAll({
+    where: { ...where, [Op.or]: or },
+    include: [{ model: BillItem, attributes: ['id', 'status'], include: [{ model: TestMaster, attributes: ['testName'] }, { model: Bill, attributes: ['billNo'], include: [{ model: Patient, attributes: ['name'] }] }] }],
+  });
+
+  const now = new Date();
+  const actor = getCurrentActor();
+  const results = [];
+  const toReceive = [];
+  for (const s of samples) {
+    const info = { id: s.id, barcode: s.barcode, testName: s.BillItem?.TestMaster?.testName, billNo: s.BillItem?.Bill?.billNo, patientName: s.BillItem?.Bill?.Patient?.name };
+    if (s.BillItem?.status === 'CANCELLED' || s.status === 'CANCELLED') results.push({ ...info, ok: false, message: 'Test was cancelled' });
+    else if (s.status === 'PENDING_COLLECTION') results.push({ ...info, ok: false, message: 'Not collected yet - collect it first' });
+    else if (s.status !== 'COLLECTED') results.push({ ...info, ok: false, already: true, message: 'Already received' });
+    else { toReceive.push(s.id); results.push({ ...info, ok: true, message: 'Received' }); }
+  }
+  if (toReceive.length) {
+    await Sample.update({ status: 'RECEIVED', receivedAt: now, receivedBy: actor }, { where: { id: toReceive, clientId, status: 'COLLECTED' } });
+  }
+  const found = new Set(samples.map((s) => s.barcode));
+  for (const b of barcodes) if (!found.has(b)) results.push({ barcode: b, ok: false, message: 'No sample with this barcode' });
+  return res.json({ received: toReceive.length, results });
+}
+
 // Parameters are optional at result entry - one left blank has no value to
 // print, compare or share, so it is skipped everywhere a result is read back.
 function hasValue(r) {
@@ -195,36 +251,72 @@ async function enterResults(req, res) {
     include: [Report, { model: BillItem, include: [{ model: Bill, include: [Patient] }] }],
   });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
-  if (!['COLLECTED', 'RESULT_ENTERED', 'VERIFIED'].includes(sample.status)) {
-    return res.status(400).json({ message: 'Sample must be collected before entering results' });
+  // A client using the Barcode Received step enters results only once the
+  // sample was received at the lab; otherwise straight after collection.
+  const { requireBarcodeReceive } = await Client.findByPk(clientId, { attributes: ['requireBarcodeReceive'] }) || {};
+  const allowed = requireBarcodeReceive
+    ? ['RECEIVED', 'RESULT_ENTERED', 'VERIFIED']
+    : ['COLLECTED', 'RECEIVED', 'RESULT_ENTERED', 'VERIFIED'];
+  if (!allowed.includes(sample.status)) {
+    return res.status(400).json({
+      message: requireBarcodeReceive && sample.status === 'COLLECTED'
+        ? 'Receive this sample\'s barcode first (Barcode Received), then enter results'
+        : 'Sample must be collected before entering results',
+    });
   }
 
+  await saveSampleResults(sample, clientId, results, { remarks, remarksBig });
+  return res.json({ message: 'Results saved' });
+}
+
+/**
+ * Saves result values on a sample and moves it to RESULT_ENTERED (its report
+ * back to PENDING) - shared by manual result entry and the analyzer interface,
+ * so both apply this clinic's normal ranges and abnormal flags the same way.
+ * sample must include Report and BillItem > Bill > Patient.
+ * results: [{ parameterId, value }]; extraUpdate: more Sample fields to set.
+ */
+async function saveSampleResults(sample, clientId, results, { remarks, remarksBig, extraUpdate = {} } = {}) {
   const patient = sample.BillItem?.Bill?.Patient;
 
-  for (const r of results) {
-    const parameter = await ParameterMaster.findByPk(r.parameterId);
-    if (!parameter) continue;
-    await attachNormalRanges([parameter], clientId); // this clinic's ranges decide the abnormal flag
-    const range = resolveNormalRange(parameter, patient?.age, patient?.gender, patient?.ageUnit);
-    const isAbnormal = isOutOfRange(r.value, range.normalRangeLow, range.normalRangeHigh);
+  // All parameters, their ranges and the existing results in a handful of
+  // queries - not ~10 per parameter (a 20-parameter test was ~200 sequential
+  // round trips to the database, minutes on a slow link) - then everything
+  // written in one transaction.
+  const ids = [...new Set(results.map((r) => Number(r.parameterId)).filter(Boolean))];
+  const parameters = ids.length ? await ParameterMaster.findAll({ where: { id: ids, clientId } }) : [];
+  await attachNormalRanges(parameters, clientId); // this clinic's ranges decide the abnormal flag
+  const paramById = new Map(parameters.map((p) => [p.id, p]));
+  const existing = ids.length ? await Result.findAll({ where: { sampleId: sample.id, parameterId: ids } }) : [];
+  const existingByParam = new Map(existing.map((r) => [r.parameterId, r]));
 
-    const [record] = await Result.findOrCreate({
-      where: { sampleId: sample.id, parameterId: r.parameterId },
-      defaults: { value: r.value, isAbnormal },
-    });
-    if (record.value !== r.value) await record.update({ value: r.value, isAbnormal });
-  }
+  await sequelize.transaction(async (transaction) => {
+    const toCreate = [];
+    for (const r of results) {
+      const parameter = paramById.get(Number(r.parameterId));
+      if (!parameter) continue;
+      const range = resolveNormalRange(parameter, patient?.age, patient?.gender, patient?.ageUnit);
+      const isAbnormal = isOutOfRange(r.value, range.normalRangeLow, range.normalRangeHigh);
+      const record = existingByParam.get(parameter.id);
+      if (!record) {
+        toCreate.push({ sampleId: sample.id, parameterId: parameter.id, value: r.value, isAbnormal });
+        existingByParam.set(parameter.id, { value: r.value }); // a repeated parameterId in one request isn't created twice
+      } else if (record.update && record.value !== r.value) {
+        await record.update({ value: r.value, isAbnormal }, { transaction }); // eslint-disable-line no-await-in-loop
+      }
+    }
+    if (toCreate.length) await Result.bulkCreate(toCreate, { transaction });
 
-  const update = { status: 'RESULT_ENTERED', resultEnteredAt: new Date(), resultEnteredBy: getCurrentActor() };
-  if (remarks !== undefined) {
-    update.remarks = remarks?.toString().trim() || null;
-    update.remarksBig = !!remarksBig;
-  }
-  await sample.update(update);
-  if (sample.Report.status !== 'PENDING') {
-    await sample.Report.update({ status: 'PENDING', verifiedAt: null });
-  }
-  return res.json({ message: 'Results saved' });
+    const update = { ...extraUpdate, status: 'RESULT_ENTERED', resultEnteredAt: new Date(), resultEnteredBy: getCurrentActor() };
+    if (remarks !== undefined) {
+      update.remarks = remarks?.toString().trim() || null;
+      update.remarksBig = !!remarksBig;
+    }
+    await sample.update(update, { transaction });
+    if (sample.Report.status !== 'PENDING') {
+      await sample.Report.update({ status: 'PENDING', verifiedAt: null }, { transaction });
+    }
+  });
 }
 
 // POST /api/lab/samples/:id/verify
@@ -261,6 +353,8 @@ async function releaseSample(req, res) {
 
   await sample.update({ status: 'RELEASED' });
   await sample.Report.update({ status: 'RELEASED', releasedAt: new Date(), releasedByUserId: req.user.id, releasedBy: getCurrentActor() });
+  // "Report ready" WhatsApp/SMS/email once every test on the bill is released.
+  if (sample.BillItem?.billId) queueReportReadyIfComplete(sample.BillItem.billId).catch(() => {});
   return res.json({ message: 'Report released' });
 }
 
@@ -353,6 +447,22 @@ async function getPublicReport(req, res) {
   return res.json({ ...report, reportToken: token, isPublic: true });
 }
 
+// GET /api/public/reports/:token/pdf - the same report (released tests only)
+// as a PDF, for the WhatsApp/email attachment and the Download PDF button.
+// Same rule as above: only the exact random token opens it, no login.
+async function getPublicReportPdf(req, res) {
+  const token = String(req.params.token || '');
+  if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).json({ message: 'Report not found' });
+  const bill = await Bill.findOne({ where: { reportToken: token }, include: [Patient, Client, ReferralDoctor, Payor] });
+  const report = bill && await buildBillReport(bill);
+  if (!report) return res.status(404).json({ message: 'Report not found' });
+  const pdf = await buildReportPdf(report);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="Report-${String(report.bill.billNo).replace(/[^\w.-]+/g, '_')}.pdf"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.send(pdf);
+}
+
 /** The released report for one bill (null when nothing is released yet). */
 async function buildBillReport(bill) {
   const { clientId } = bill;
@@ -360,7 +470,7 @@ async function buildBillReport(bill) {
     where: { clientId },
     include: [
       { model: BillItem, where: { billId: bill.id }, include: [TestMaster] },
-      { model: Report, include: [{ model: ClientUser, as: 'ReleasedByUser', attributes: ['name', 'username', 'designation', 'signaturePath', 'signatureName'] }] },
+      { model: Report, include: [{ model: ClientUser, as: 'ReleasedByUser', attributes: ['name', 'username', 'designation', 'qualification', 'signaturePath', 'signatureName'] }] },
       { model: Result, include: [ParameterMaster] },
     ],
   });
@@ -384,7 +494,7 @@ async function buildBillReport(bill) {
     const latest = [...list].sort((a, b) => new Date(b.Report.releasedAt) - new Date(a.Report.releasedAt))[0];
     const user = latest?.Report?.ReleasedByUser;
     return user?.signaturePath
-      ? { name: user.signatureName || user.name || user.username, designation: user.designation, signatureUrl: user.signaturePath }
+      ? { name: user.signatureName || user.name || user.username, designation: user.designation, qualification: user.qualification, signatureUrl: user.signaturePath }
       : null;
   };
   const doctor = signatureFor(releasedSamples);
@@ -400,6 +510,8 @@ async function buildBillReport(bill) {
     releasedAt: s.Report.releasedAt,
     remarks: s.remarks || null,
     remarksBig: s.remarksBig,
+    // Signature of whoever released this test - used when the report is printed test-wise (one test per page).
+    doctor: signatureFor([s]),
     parameters: sortResultsByParameter(s.Results.filter(hasValue)).map((r) => {
       const range = resolveNormalRange(r.ParameterMaster, age, gender, ageUnit);
       return {
@@ -407,6 +519,7 @@ async function buildBillReport(bill) {
         parameterName: r.ParameterMaster.parameterName,
         value: r.value,
         unit: r.ParameterMaster.unit,
+        method: r.ParameterMaster.method || null, // testing method (this clinic's own label if set), printed under the parameter name
         normalRangeLow: range.normalRangeLow,
         normalRangeHigh: range.normalRangeHigh,
         normalRangeText: printedRangeText(r.ParameterMaster, gender, range), // the matching age/gender row's text (or the parameter's), printed instead of low - high when set
@@ -837,6 +950,8 @@ async function getBillTrendReport(req, res) {
 }
 
 module.exports = {
-  listSamples, getSample, collectSample, collectSamples, enterResults, verifySample, releaseSample, revokeReport, revokeReports, getBillReport, getPublicReport, getBillTrendReport, shareReport,
+  listSamples, getSample, collectSample, collectSamples, receiveSamples, enterResults, verifySample, releaseSample, revokeReport, revokeReports, getBillReport, getPublicReport, getBillTrendReport, shareReport,
   getPreviousResults, getPendingTests,
+  getPublicReportPdf, buildBillReport,
+  saveSampleResults,
 };

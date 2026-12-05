@@ -1,36 +1,21 @@
 const router = require('express').Router();
 const multer = require('multer');
 const { authenticate } = require('../middleware/auth.middleware');
-const { requireRole } = require('../middleware/role.middleware');
+const { requireScreen, requireClientAdmin } = require('../middleware/role.middleware');
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
-const { ROLES } = require('../utils/roles');
-const testCtrl = require('../controllers/testMaster.controller');
+const { addTestMasterRoutes } = require('./testMasterRoutes');
 const priceCtrl = require('../controllers/clientTestPrice.controller');
 const packageCtrl = require('../controllers/package.controller');
 const payorCtrl = require('../controllers/payor.controller');
 
+
 const upload = multer({ storage: multer.memoryStorage() });
 
-router.use(authenticate, requireActiveSubscription, requireRole(ROLES.MASTER_MANAGER));
+router.use(authenticate, requireActiveSubscription, requireScreen('masters', 'payors'));
 
-// Test Master (global, unique across all clients)
-router.get('/groups', testCtrl.listTestGroups); // Chief-Admin-created groups (read only here)
-router.get('/tests', testCtrl.listTests);
-router.post('/tests', testCtrl.createTest);
-router.put('/tests/:id', testCtrl.updateTest);
-router.post('/tests/:testId/parameters', testCtrl.addParameter);
-router.post('/tests/:testId/parameters/:parameterId/assign', testCtrl.assignParameter);
-router.put('/tests/:testId/parameter-order', testCtrl.reorderParameters);
-router.put('/tests/:testId/parameters/:parameterId/sequence', testCtrl.setParameterSequence);
-router.delete('/tests/:testId/parameters/:parameterId', testCtrl.removeParameter); // a universal one: hidden for this client only
-router.post('/tests/:testId/parameters/:parameterId/restore', testCtrl.restoreHiddenParameter);
-router.put('/parameters/:parameterId', testCtrl.updateParameterDetails); // name / unit / method (a clinic on a universal one: its own only)
-router.post('/parameters/:parameterId/ranges', testCtrl.addNormalRange);
-router.delete('/parameters/:parameterId/ranges/:rangeId', testCtrl.deleteNormalRange);
-router.put('/parameters/:parameterId/ranges/:rangeId', testCtrl.updateNormalRange); // edit one age/gender row
-router.put('/parameters/:parameterId/ranges/:rangeId/text', testCtrl.updateNormalRange); // just its printed text
-router.put('/parameters/:parameterId/normal-range-text', testCtrl.setNormalRangeText); // printed reference range
-router.delete('/parameters/:parameterId/customization', testCtrl.resetParameterRanges); // back to Chief Admin's ranges
+// Test Master and Patient Titles - this lab's own (every lab starts empty;
+// tests can be copied in from the central master). Same list as Chief Admin's.
+addTestMasterRoutes(router);
 
 // Client-wise test pricing for the logged-in client
 router.get('/client-test-price', priceCtrl.listPrices);

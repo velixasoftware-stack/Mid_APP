@@ -67,6 +67,8 @@ async function setPayorTestPrice(req, res) {
 
   const { testId, price } = req.body;
   if (!testId || price == null) return res.status(400).json({ message: 'testId and price are required' });
+  // Only one of this lab's own tests.
+  if (!(await TestMaster.count({ where: { id: Number(testId) || 0, clientId } }))) return res.status(404).json({ message: 'Test not found' });
 
   const [record] = await PayorTestPrice.findOrCreate({ where: { payorId: payor.id, testId }, defaults: { price } });
   if (record.price != price) await record.update({ price });
@@ -81,7 +83,7 @@ async function downloadPayorPriceTemplate(req, res) {
   if (!payor) return res.status(404).json({ message: 'Payor not found' });
 
   const [tests, prices] = await Promise.all([
-    TestMaster.findAll({ where: { active: true }, order: [['testCode', 'ASC']] }),
+    TestMaster.findAll({ where: { clientId, active: true }, order: [['testCode', 'ASC']] }),
     PayorTestPrice.findAll({ where: { payorId: payor.id } }),
   ]);
   const priceByTestId = new Map(prices.map((p) => [p.testId, p.price]));
@@ -114,7 +116,7 @@ async function previewPayorPriceUpload(req, res) {
   const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
 
   const testCodes = [...new Set(rows.map((r) => String(r.TEST_CODE || '').trim()).filter(Boolean))];
-  const tests = await TestMaster.findAll({ where: { testCode: testCodes } });
+  const tests = await TestMaster.findAll({ where: { clientId, testCode: testCodes } });
   const testByCode = new Map(tests.map((t) => [t.testCode, t]));
 
   const preview = rows.map((r, idx) => {
@@ -156,7 +158,7 @@ async function commitPayorPriceUpload(req, res) {
 
   const results = { success: [], errors: [] };
   for (const row of rows) {
-    const test = await TestMaster.findOne({ where: { testCode: row.testCode } });
+    const test = await TestMaster.findOne({ where: { clientId, testCode: row.testCode } });
     if (!test || Number.isNaN(Number(row.price))) {
       results.errors.push({ testCode: row.testCode, reason: 'Invalid test code or price' });
       continue;

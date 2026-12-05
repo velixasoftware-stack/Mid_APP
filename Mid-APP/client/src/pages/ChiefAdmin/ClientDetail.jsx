@@ -6,6 +6,7 @@ import SearchSelect from '../../components/SearchSelect';
 import { SCREEN_CATALOG } from '../../components/Layout';
 import { calculatePlanAmount } from '../../utils/pricing';
 import { useAuth } from '../../context/AuthContext';
+import { labUrl, localLabUrl, BASE_DOMAIN } from '../../utils/tenant';
 
 export default function ClientDetail() {
   const { id } = useParams();
@@ -69,7 +70,7 @@ export default function ClientDetail() {
   async function load() {
     const [clientRes, testsRes, pricesRes, marketingRes, roleScreensRes, revenueRes, locationsRes] = await Promise.all([
       api.get(`/clients/${id}`),
-      isAdmin ? api.get('/admin/masters/tests') : Promise.resolve({ data: [] }),
+      Promise.resolve({ data: [] }), // tests are the lab's own - managed on its URL
       api.get(`/clients/${id}/test-prices`),
       api.get('/clients/marketing-persons'),
       isAdmin ? api.get(`/clients/${id}/role-screens`) : Promise.resolve({ data: { roles: [], defaults: {}, effective: {} } }),
@@ -86,6 +87,7 @@ export default function ClientDetail() {
     setClient(clientRes.data);
     setForm({
       clientName: clientRes.data.clientName,
+      subdomain: clientRes.data.subdomain || '',
       mobile: clientRes.data.mobile || '',
       email: clientRes.data.email || '',
       address: clientRes.data.address || '',
@@ -95,6 +97,7 @@ export default function ClientDetail() {
       active: clientRes.data.active,
       allowBillCancellationRefund: clientRes.data.allowBillCancellationRefund,
       qrPaymentRequired: clientRes.data.qrPaymentRequired,
+      requireBarcodeReceive: !!clientRes.data.requireBarcodeReceive,
     });
     setUsers(clientRes.data.ClientUsers || []);
     setUserRoleEdits({});
@@ -266,7 +269,7 @@ export default function ClientDetail() {
     setError('');
     setPasswordSaving(true);
     try {
-      await api.put(`/clients/${id}/users/${userId}`, { password: newPassword });
+      await api.put(`/clients/${id}/users/${userId}/reset-password`, { password: newPassword });
       setPasswordResetFor(null);
       setNewPassword('');
     } catch (err) {
@@ -397,6 +400,12 @@ export default function ClientDetail() {
         </div>
         <form onSubmit={handleSaveClient} className="form-grid" style={{ alignItems: 'end' }}>
           <label><span>Client Name</span><input value={form.clientName} onChange={(e) => setForm((f) => ({ ...f, clientName: e.target.value }))} required /></label>
+          <label><span>Lab URL (subdomain)</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input value={form.subdomain} maxLength={63} required onChange={(e) => setForm((f) => ({ ...f, subdomain: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))} />
+              <span className="cell-sub" style={{ whiteSpace: 'nowrap' }}>.{BASE_DOMAIN}</span>
+            </div>
+          </label>
           <label><span>Mobile</span><input value={form.mobile} onChange={(e) => setForm((f) => ({ ...f, mobile: e.target.value }))} /></label>
           <label><span>Email</span><input value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></label>
           <label><span>Address</span><input value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} /></label>
@@ -460,10 +469,23 @@ export default function ClientDetail() {
               <option value="no">Not required — I'll record payments manually</option>
             </select>
           </label>
+          <label><span>Barcode Received step (Lab)</span>
+            <select
+              value={form.requireBarcodeReceive ? 'yes' : 'no'}
+              onChange={(e) => setForm((f) => ({ ...f, requireBarcodeReceive: e.target.value === 'yes' }))}
+            >
+              <option value="no">Off — Collection → Result entry</option>
+              <option value="yes">On — Collection → Barcode Received → Result entry</option>
+            </select>
+          </label>
           <button type="submit">Save Changes</button>
         </form>
         {saveMessage && <p style={{ color: '#166534' }}>{saveMessage}</p>}
         {error && <p className="error-text">{error}</p>}
+        <p>
+          Lab address: <a href={labUrl(client.subdomain)} target="_blank" rel="noreferrer">{labUrl(client.subdomain)}</a>
+          <span className="cell-sub"> · local: <a href={localLabUrl(client.subdomain)} target="_blank" rel="noreferrer">{localLabUrl(client.subdomain)}</a></span>
+        </p>
         <p>Current payment status: <span className={`badge ${client.paymentStatus}`}>{client.paymentStatus}</span></p>
         <p>Paid through: <strong>{client.paidThrough ? new Date(client.paidThrough).toLocaleDateString() : '—'}</strong></p>
       </div>
@@ -617,31 +639,14 @@ export default function ClientDetail() {
 
       <div className="card">
         <h3>Users</h3>
-        <form onSubmit={handleAddUser} className="form-grid" style={{ alignItems: 'end' }}>
-          <label><span>Username</span><input value={newUser.username} onChange={(e) => setNewUser((f) => ({ ...f, username: e.target.value }))} required /></label>
-          <label><span>Name</span><input value={newUser.name} onChange={(e) => setNewUser((f) => ({ ...f, name: e.target.value }))} /></label>
-          <label><span>Password</span><input type="password" value={newUser.password} onChange={(e) => setNewUser((f) => ({ ...f, password: e.target.value }))} required /></label>
-          <label><span>Department</span><input value={newUser.department} onChange={(e) => setNewUser((f) => ({ ...f, department: e.target.value }))} placeholder="e.g. Laboratory" /></label>
-          <label><span>Designation</span><input value={newUser.designation} onChange={(e) => setNewUser((f) => ({ ...f, designation: e.target.value }))} placeholder="e.g. Lab Technician" /></label>
-          {multiLocation && (
-            <label><span>Location</span>
-              <select value={newUser.locationId} onChange={(e) => setNewUser((f) => ({ ...f, locationId: e.target.value }))}>
-                <option value="ALL">All locations</option>
-                {activeLocations.map((l) => <option key={l.id} value={l.id}>{l.name} only</option>)}
-              </select>
-            </label>
-          )}
-          <div><span>Roles</span>
-            <RoleCheckboxes value={newUser.roleNames} onChange={(roleNames) => setNewUser((f) => ({ ...f, roleNames }))} />
-          </div>
-          <button type="submit">Add User</button>
-        </form>
+        <p style={{ fontSize: 13, color: '#64748b' }}>
+          Users and roles are created and edited inside the lab, at {labUrl(client.subdomain)} - sign in there with your
+          own Chief Admin credentials (or use Log In as This Client). Here you can see them and reset a password for support.
+        </p>
         <table>
-          <thead><tr><th>Username</th><th>Name</th><th>Department</th><th>Designation</th>{multiLocation && <th>Location</th>}<th>Signature</th><th>Roles</th><th>Active</th><th></th></tr></thead>
+          <thead><tr><th>Username</th><th>Name</th><th>Department</th><th>Designation</th><th>Roles</th><th>Active</th><th></th></tr></thead>
           <tbody>
             {users.map((u) => {
-              const profile = profileForUser(u);
-              const profileDirty = !!userProfileEdits[u.id];
               return (
                 <tr key={u.id}>
                   <td>
@@ -649,46 +654,11 @@ export default function ClientDetail() {
                     {u.isSystemUser && <div><span className="badge PENDING" title="Auto-created for Chief Admin support login - not a billable staff user">System</span></div>}
                   </td>
                   <td>{u.name}</td>
-                  <td>
-                    <input
-                      style={{ width: 120 }}
-                      value={profile.department}
-                      onChange={(e) => setUserProfileEdits((edits) => ({ ...edits, [u.id]: { ...profile, department: e.target.value } }))}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      style={{ width: 120 }}
-                      value={profile.designation}
-                      onChange={(e) => setUserProfileEdits((edits) => ({ ...edits, [u.id]: { ...profile, designation: e.target.value } }))}
-                    />
-                  </td>
-                  {multiLocation && (
-                    <td>
-                      <select style={{ minWidth: 130 }} value={userLocationValue(u)} onChange={(e) => handleSetUserLocation(u.id, e.target.value)}>
-                        <option value="ALL">All locations</option>
-                        {activeLocations.map((l) => <option key={l.id} value={l.id}>{l.name} only</option>)}
-                        {!u.allLocations && u.locationId && !activeLocations.some((l) => l.id === u.locationId) && (
-                          <option value={u.locationId}>{locations.find((l) => l.id === u.locationId)?.name || 'Location'} (inactive)</option>
-                        )}
-                      </select>
-                    </td>
-                  )}
-                  <td>
-                    {u.signaturePath && <img src={u.signaturePath} alt="Signature" style={{ height: 24, display: 'block', marginBottom: 4 }} />}
-                    <input
-                      type="file" accept="image/*" style={{ width: 130, fontSize: 11 }}
-                      disabled={signatureUploading === u.id}
-                      onChange={(e) => handleUploadSignature(u.id, e.target.files[0])}
-                    />
-                  </td>
-                  <td style={{ minWidth: 320 }}>
-                    <RoleCheckboxes value={rolesForUser(u)} onChange={(roleNames) => setUserRoleEdits((edits) => ({ ...edits, [u.id]: roleNames }))} />
-                  </td>
+                  <td>{u.department}</td>
+                  <td>{u.designation}</td>
+                  <td>{(u.Roles || []).map((r) => r.name).join(', ')}</td>
                   <td>{u.active ? 'Yes' : 'No'}</td>
                   <td style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 160 }}>
-                    {userRoleEdits[u.id] && <button type="button" onClick={() => handleSaveUserRoles(u.id)}>Save Roles</button>}
-                    {profileDirty && <button type="button" onClick={() => handleSaveUserProfile(u.id)}>Save Dept/Designation</button>}
                     {passwordResetFor === u.id ? (
                       <div style={{ display: 'flex', gap: 4 }}>
                         <input
@@ -709,7 +679,7 @@ export default function ClientDetail() {
                 </tr>
               );
             })}
-            {users.length === 0 && <tr><td colSpan={multiLocation ? 9 : 8}>No users yet.</td></tr>}
+            {users.length === 0 && <tr><td colSpan={7}>No users yet - the lab creates them on its own URL.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -760,31 +730,11 @@ export default function ClientDetail() {
       )}
 
       <div className="card">
-        <h3>Client-wise Test Pricing</h3>
-        {locations.length > 1 && (
-          <p style={{ fontSize: 13, color: '#64748b', marginTop: -8 }}>
-            These are the Main location's prices. Other locations use them unless the client sets a location's own price.
-          </p>
-        )}
-        <form onSubmit={handleSetPrice} className="form-grid" style={{ alignItems: 'end' }}>
-          <label><span>Test</span>
-            <select value={priceForm.testId} onChange={(e) => setPriceForm((f) => ({ ...f, testId: e.target.value }))} required>
-              <option value="">Select test</option>
-              {tests.map((t) => <option key={t.id} value={t.id}>{t.testCode} — {t.testName}</option>)}
-            </select>
-          </label>
-          <label><span>Price (₹)</span><input type="number" value={priceForm.price} onChange={(e) => setPriceForm((f) => ({ ...f, price: e.target.value }))} required /></label>
-          <button type="submit">Set Price</button>
-        </form>
-        <table>
-          <thead><tr><th>Test Code</th><th>Test Name</th><th>Price</th></tr></thead>
-          <tbody>
-            {prices.map((p) => (
-              <tr key={p.id}><td>{p.TestMaster?.testCode}</td><td>{p.TestMaster?.testName}</td><td>₹{p.price}</td></tr>
-            ))}
-            {prices.length === 0 && <tr><td colSpan={3}>No prices configured for this client yet.</td></tr>}
-          </tbody>
-        </table>
+        <h3>Masters &amp; Pricing</h3>
+        <p style={{ fontSize: 13, color: '#64748b' }}>
+          This lab keeps its own Test Master, parameters, titles and prices ({prices.length} test price{prices.length === 1 ? '' : 's'} set).
+          Manage them inside the lab: Admin → Test Master / Masters &amp; Pricing.
+        </p>
       </div>
       </fieldset>
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
+import { getLabelConfig, printLabels } from '../../utils/labelPrint';
 import { Icon } from '../../components/Icons';
 import ReviewResults from './ReviewResults';
 import { StatusLegend, StatusPill, TestStatusSummary, TestStatusList } from '../../components/TestStatus';
@@ -27,10 +28,15 @@ function todayISO() {
   return new Date().toISOString().slice(0, 10);
 }
 
-const RESULT_ENTRY_STATUSES = ['COLLECTED', 'RESULT_ENTERED', 'VERIFIED'];
+// needReceive: this client uses the Barcode Received step - a collected
+// sample must be scanned in (RECEIVED) before results can be entered.
+function resultEntryStatuses(needReceive) {
+  return needReceive ? ['RECEIVED', 'RESULT_ENTERED', 'VERIFIED'] : ['COLLECTED', 'RECEIVED', 'RESULT_ENTERED', 'VERIFIED'];
+}
 
 const CARD_ACTION_LABEL = {
   collect: 'Collect',
+  receive: 'Receive Barcodes',
   review: 'Enter Results',
   release: 'Release Report',
   report: 'View Report',
@@ -39,10 +45,11 @@ const CARD_ACTION_LABEL = {
 // The card view's single bulk action button - derived from the earliest
 // pending stage present among a bill's (currently visible) tests, so a mixed
 // group always surfaces its next actionable step.
-function cardActionFor(group) {
+function cardActionFor(group, needReceive = false) {
   const statuses = new Set(group.samples.map((s) => s.status));
   if (statuses.has('PENDING_COLLECTION')) return 'collect';
-  if (statuses.has('COLLECTED') || statuses.has('RESULT_ENTERED')) return 'review';
+  if (needReceive && statuses.has('COLLECTED')) return 'receive';
+  if (statuses.has('COLLECTED') || statuses.has('RECEIVED') || statuses.has('RESULT_ENTERED')) return 'review';
   if (statuses.has('VERIFIED')) return 'release';
   return 'report';
 }
@@ -73,14 +80,17 @@ function formatAge(age, ageUnit) {
 // RELEASED only (already released) - kept as separate steps so a finished
 // report doesn't sit mixed in with ones still awaiting release. "All" shows
 // every status, including CANCELLED.
-const STATUS_TABS = [
-  { key: '', label: 'All', statuses: null },
-  { key: 'SAMPLE_COLLECTION', label: 'Sample Collection', statuses: ['PENDING_COLLECTION'] },
-  { key: 'RESULT_ENTRY', label: 'Result Entry', statuses: ['COLLECTED', 'RESULT_ENTERED'] },
-  { key: 'REPORT_RELEASE', label: 'Report Release', statuses: ['VERIFIED'] },
-  { key: 'COMPLETED', label: 'Completed', statuses: ['RELEASED'] },
-];
-const TAB_STATUSES = Object.fromEntries(STATUS_TABS.filter((t) => t.statuses).map((t) => [t.key, t.statuses]));
+// With the Barcode Received step, collected samples sit in their own tab until scanned in.
+function statusTabs(needReceive) {
+  return [
+    { key: '', label: 'All', statuses: null },
+    { key: 'SAMPLE_COLLECTION', label: 'Sample Collection', statuses: ['PENDING_COLLECTION'] },
+    ...(needReceive ? [{ key: 'BARCODE_RECEIVE', label: 'Barcode Received', statuses: ['COLLECTED'] }] : []),
+    { key: 'RESULT_ENTRY', label: 'Result Entry', statuses: needReceive ? ['RECEIVED', 'RESULT_ENTERED'] : ['COLLECTED', 'RECEIVED', 'RESULT_ENTERED'] },
+    { key: 'REPORT_RELEASE', label: 'Report Release', statuses: ['VERIFIED'] },
+    { key: 'COMPLETED', label: 'Completed', statuses: ['RELEASED'] },
+  ];
+}
 
 function groupByBill(samples) {
   const groups = new Map();
@@ -107,6 +117,25 @@ function matchesSearch(sample, q) {
 export default function Laboratory() {
   const navigate = useNavigate();
   const [samples, setSamples] = useState([]);
+  // Read fresh (not from login), so switching the step on/off applies without signing out.
+  const [needReceive, setNeedReceive] = useState(false);
+  useEffect(() => {
+    api.get('/billing-settings').then((r) => setNeedReceive(!!r.data.requireBarcodeReceive)).catch(() => {});
+  }, []);
+  const STATUS_TABS = useMemo(() => statusTabs(needReceive), [needReceive]);
+  const TAB_STATUSES = useMemo(() => Object.fromEntries(STATUS_TABS.filter((t) => t.statuses).map((t) => [t.key, t.statuses])), [STATUS_TABS]);
+  const RESULT_ENTRY_STATUSES = resultEntryStatuses(needReceive);
+  // Barcode label printing (QZ Tray) - set up per lab in Chief Admin > Lab Integration.
+  const [labelCfg, setLabelCfg] = useState(null);
+  useEffect(() => { getLabelConfig().then(setLabelCfg).catch(() => setLabelCfg(null)); }, []);
+  async function printFor(list) {
+    try {
+      const n = await printLabels(list, labelCfg);
+      if (n) setNotice(`${n} barcode label(s) sent to ${labelCfg.printerName}.`);
+    } catch (err) {
+      setNotice(`Label not printed: ${err.message}`);
+    }
+  }
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
   const [fromDate, setFromDate] = useState(() => daysAgoISO(3));
@@ -161,7 +190,7 @@ export default function Laboratory() {
       return (!bucket || bucket.includes(s.status)) && matchesSearch(s, q) && matchesFrom && matchesTo;
     });
     return [...list].sort((a, b) => b.id - a.id);
-  }, [samples, statusFilter, search, fromDate, toDate]);
+  }, [samples, statusFilter, search, fromDate, toDate, TAB_STATUSES]);
 
   const visibleGroups = useMemo(() => groupByBill(visibleSamples), [visibleSamples]);
 
@@ -179,7 +208,7 @@ export default function Laboratory() {
     return Object.fromEntries(STATUS_TABS.map((t) => [
       t.key, t.statuses ? inRange.filter((s) => t.statuses.includes(s.status)).length : inRange.length,
     ]));
-  }, [samples, search, fromDate, toDate]);
+  }, [samples, search, fromDate, toDate, STATUS_TABS]);
 
   function toggleCard(billId) {
     setExpandedCards((prev) => {
@@ -246,14 +275,30 @@ export default function Laboratory() {
   function handleCollect() {
     const { billId } = collectFor;
     const sampleIds = [...collectIds];
+    const collected = collectFor.pending.filter((s) => collectIds.has(s.id));
     setCollectFor(null);
-    runAction(() => api.post(`/lab/bills/${billId}/collect`, { sampleIds }));
+    runAction(async () => {
+      await api.post(`/lab/bills/${billId}/collect`, { sampleIds });
+      // Collection is saved - now the labels (a printer problem never undoes the collection).
+      if (labelCfg?.enabled && labelCfg.autoPrint) printFor(collected.map((s) => ({ ...s, collectedAt: new Date().toISOString() })));
+    });
+  }
+
+  // Barcode Received for the given collected samples (the card's button / a row's Receive).
+  function receive(sampleIds) {
+    runAction(async () => {
+      const { data } = await api.post('/lab/receive', { sampleIds });
+      const failed = data.results.filter((r) => !r.ok && !r.already);
+      if (failed.length) setError(failed.map((r) => `${r.testName || r.barcode}: ${r.message}`).join(' · '));
+    });
   }
 
   function runCardAction(group) {
-    const kind = cardActionFor(group);
+    const kind = cardActionFor(group, needReceive);
     if (kind === 'collect') {
       openCollect(group.billId);
+    } else if (kind === 'receive') {
+      receive(group.samples.filter((s) => s.status === 'COLLECTED').map((s) => s.id));
     } else if (kind === 'release') {
       // Only the still-VERIFIED tests need releasing - an already-RELEASED one
       // in the same bucket (Report Release covers both) would 400 if re-sent.
@@ -353,7 +398,7 @@ export default function Laboratory() {
           </button>
         ))}
       </div>
-      <StatusLegend />
+      <StatusLegend showReceived={needReceive} />
       {error && <p className="error-text">{error}</p>}
       {notice && (
         <div className="lab-notice" role="status">
@@ -393,6 +438,10 @@ export default function Laboratory() {
                     <td>
                       <div className="row-actions">
                         {s.status === 'PENDING_COLLECTION' && bill && <button onClick={() => openCollect(bill.id, s.id)} disabled={busy}>Collect</button>}
+                        {needReceive && s.status === 'COLLECTED' && <button onClick={() => receive([s.id])} disabled={busy}>Receive</button>}
+                        {labelCfg?.enabled && !['PENDING_COLLECTION', 'CANCELLED'].includes(s.status) && (
+                          <button className="secondary" title="Print this sample's barcode label" onClick={() => printFor([s])}>Label</button>
+                        )}
                         {RESULT_ENTRY_STATUSES.includes(s.status) && (
                           <button onClick={() => openReview(group, s.id)} disabled={busy}>
                             {s.status === 'RESULT_ENTERED' ? 'Verify' : s.status === 'VERIFIED' ? 'Edit' : 'Results'}
@@ -426,7 +475,7 @@ export default function Laboratory() {
             const lastUpdated = g.samples.reduce((max, s) => (
               !max || new Date(s.updatedAt) > new Date(max.updatedAt) ? s : max
             ), null);
-            const actionKind = cardActionFor(g);
+            const actionKind = cardActionFor(g, needReceive);
             // The single CTA button above only surfaces the group's one "next
             // step" action (e.g. Release once everything's VERIFIED), which
             // hid two things list view already has: editing results that are
@@ -595,6 +644,7 @@ export default function Laboratory() {
       {reviewGroup && (
         <ReviewResults
           group={reviewGroup}
+          needReceive={needReceive}
           focusSampleId={reviewFocusId}
           onClose={() => setReviewGroup(null)}
           onSaved={(info) => { setReviewGroup(null); setNotice(info?.notice || ''); load(); }}

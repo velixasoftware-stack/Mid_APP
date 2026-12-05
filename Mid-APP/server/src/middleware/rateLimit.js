@@ -39,4 +39,14 @@ const publicReportLimiter = rateLimit({
   message: { message: 'Too many requests. Please wait a few minutes and try again.' },
 });
 
-module.exports = { locationLookupLimiter, loginLimiter, signupLimiter, publicReportLimiter };
+// Analyzer middleware: busy labs post many results a minute, while anyone
+// guessing API keys is slowed down.
+const interfaceLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many requests from the interface. Slow down.' },
+});
+
+module.exports = { locationLookupLimiter, loginLimiter, signupLimiter, publicReportLimiter, interfaceLimiter };

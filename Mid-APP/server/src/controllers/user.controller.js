@@ -6,7 +6,7 @@ const { isMarketingOnly } = require('../middleware/auth.middleware');
 const { saveUpload } = require('../utils/fileStore');
 
 async function resolveRoles(roleNames) {
-  const roles = await Role.findAll({ where: { name: roleNames } });
+  const roles = await Role.findAll({ where: { name: roleNames, clientId: null } });
   const found = new Set(roles.map((r) => r.name));
   const missing = roleNames.filter((name) => !found.has(name));
   if (missing.length) throw new Error(`Unknown role(s): ${missing.join(', ')}`);

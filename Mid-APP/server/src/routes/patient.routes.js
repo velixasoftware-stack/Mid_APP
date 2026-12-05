@@ -1,12 +1,11 @@
 const router = require('express').Router();
 const { authenticate } = require('../middleware/auth.middleware');
-const { requireRole } = require('../middleware/role.middleware');
+const { requireScreen, requireClientAdmin } = require('../middleware/role.middleware');
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
-const { ROLES } = require('../utils/roles');
 const patientCtrl = require('../controllers/patient.controller');
 const titleCtrl = require('../controllers/patientTitle.controller');
 
-router.use(authenticate, requireActiveSubscription, requireRole(ROLES.FRONT_OFFICE));
+router.use(authenticate, requireActiveSubscription, requireScreen('billing'));
 
 router.post('/', patientCtrl.createPatient);
 router.put('/:id', patientCtrl.updatePatient);

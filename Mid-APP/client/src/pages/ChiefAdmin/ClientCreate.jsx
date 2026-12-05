@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import RoleCheckboxes from '../../components/RoleCheckboxes';
+import { labUrl, localLabUrl, BASE_DOMAIN } from '../../utils/tenant';
 import SearchSelect from '../../components/SearchSelect';
 import { calculatePlanAmount, BASE_USER_COUNT, BASE_MONTHLY_AMOUNT, EXTRA_USER_AMOUNT } from '../../utils/pricing';
 
-function blankUser() {
-  return { username: '', password: '', name: '', department: '', designation: '', roleNames: ['FRONT_OFFICE'], locationName: '' };
-}
-
 function blankLocation() {
   return { name: '', address: '' };
+}
+
+// "Care Diagnostics Lab" -> "care-diagnostics-lab" (a suggestion; Chief Admin can change it).
+function suggestSubdomain(name) {
+  return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
 }
 
 function todayISO() {
@@ -23,11 +24,12 @@ export default function ClientCreate() {
   // A MARKETING user (no ADMIN role) always creates clients assigned to themselves.
   const marketingSelf = !(auth?.user?.roles || []).includes('ADMIN') ? auth?.user?.username : null;
   const [form, setForm] = useState({
-    clientName: '', mobile: '', email: '', address: '', salesPerson: '', marketingPersonPrice: '0',
+    clientName: '', subdomain: '', mobile: '', email: '', address: '', salesPerson: '', marketingPersonPrice: '0',
     startDate: todayISO(), endDate: '', qrPaymentRequired: true, isFreeTrial: false,
   });
-  const [userCount, setUserCount] = useState(1);
-  const [userRows, setUserRows] = useState([blankUser()]);
+  // Only for the plan amount - the lab creates its own users on its URL.
+  const [userCount, setUserCount] = useState(2);
+  const [subdomainEdited, setSubdomainEdited] = useState(false);
   // Optional branches; the first one is Main. Left empty = a single-location client.
   const [locationRows, setLocationRows] = useState([blankLocation()]);
   const [monthlyAmountOverride, setMonthlyAmountOverride] = useState(null); // null = auto-calculated from the plan
@@ -43,23 +45,20 @@ export default function ClientCreate() {
     api.get('/clients/next-code').then((r) => setNextClientCode(r.data.clientCode));
   }, []);
 
-  function update(field, value) { setForm((f) => ({ ...f, [field]: value })); }
+  function update(field, value) {
+    setForm((f) => {
+      const next = { ...f, [field]: value };
+      // Suggest the subdomain from the name until Chief Admin types one.
+      if (field === 'clientName' && !subdomainEdited) next.subdomain = suggestSubdomain(value);
+      return next;
+    });
+  }
 
   const calculatedMonthlyAmount = calculatePlanAmount(userCount) + (Number(form.marketingPersonPrice) || 0);
   const totalMonthlyAmount = monthlyAmountOverride ?? calculatedMonthlyAmount;
 
   function handleUserCountChange(value) {
-    const count = Math.max(1, Math.min(20, Number(value) || 1));
-    setUserCount(count);
-    setUserRows((rows) => {
-      const next = rows.slice(0, count);
-      while (next.length < count) next.push(blankUser());
-      return next;
-    });
-  }
-
-  function updateUserRow(index, field, value) {
-    setUserRows((rows) => rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+    setUserCount(Math.max(1, Math.min(50, Number(value) || 1)));
   }
 
   function updateLocationRow(index, field, value) {
@@ -67,10 +66,7 @@ export default function ClientCreate() {
   }
 
   function removeLocationRow(index) {
-    const removed = locationRows[index].name.trim();
     setLocationRows((rows) => (rows.length === 1 ? [blankLocation()] : rows.filter((_, i) => i !== index)));
-    // A user held to the removed location goes back to all locations.
-    if (removed) setUserRows((rows) => rows.map((u) => (u.locationName === removed ? { ...u, locationName: '' } : u)));
   }
 
   const namedLocations = locationRows.map((l) => l.name.trim()).filter(Boolean);
@@ -87,27 +83,9 @@ export default function ClientCreate() {
       setError('End Date cannot be before Start Date');
       return;
     }
-    const seen = new Set();
-    for (const u of userRows) {
-      const name = (u.username || '').trim();
-      if (!name || !u.password) {
-        setError('Every user needs a username and password');
-        return;
-      }
-      if (u.roleNames.length === 0) {
-        setError('Every user needs at least one role');
-        return;
-      }
-      // "chiefadmin" is created automatically as this client's support login.
-      if (name.toLowerCase() === 'chiefadmin') {
-        setError(`"${name}" is reserved for the Chief Admin support login - please use another username (e.g. admin).`);
-        return;
-      }
-      if (seen.has(name.toLowerCase())) {
-        setError(`Username "${name}" is entered more than once - each user needs a different username.`);
-        return;
-      }
-      seen.add(name.toLowerCase());
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(form.subdomain)) {
+      setError('Subdomain may use only small letters, numbers and hyphens (e.g. "care")');
+      return;
     }
 
     const seenLocations = new Set();
@@ -124,10 +102,8 @@ export default function ClientCreate() {
       const payload = {
         ...form,
         locations: locationRows.filter((l) => l.name.trim()),
-        // Location per user only applies with 2+ locations.
-        users: userRows.map((u) => ({ ...u, locationName: namedLocations.length > 1 && namedLocations.includes(u.locationName) ? u.locationName : '' })),
+        monthlyAmount: totalMonthlyAmount,
       };
-      if (monthlyAmountOverride != null) payload.monthlyAmount = monthlyAmountOverride;
       const { data } = await api.post('/clients', payload);
       setResult(data);
     } catch (err) {
@@ -145,17 +121,20 @@ export default function ClientCreate() {
         {result.locations?.length > 0 && (
           <p>Locations: {result.locations.map((name, i) => (i === 0 ? `${name} (Main)` : name)).join(', ')}</p>
         )}
-        <table>
-          <thead><tr><th>Username</th><th>Roles</th></tr></thead>
-          <tbody>
-            {result.users.map((u) => <tr key={u.id}><td>{u.username}</td><td>{u.roles.join(', ')}</td></tr>)}
-          </tbody>
-        </table>
+        <div style={{ marginTop: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: 12 }}>
+          <strong>Lab address:</strong>{' '}
+          <a href={result.url} target="_blank" rel="noreferrer">{result.url}</a>
+          <span className="cell-sub"> (local: <a href={localLabUrl(result.client.subdomain)} target="_blank" rel="noreferrer">{localLabUrl(result.client.subdomain)}</a>)</span>
+          <p style={{ margin: '6px 0 0', fontSize: 13 }}>
+            No users were created. Open the lab address, sign in with <strong>your own Chief Admin username and password</strong>,
+            then create the lab's roles (Admin → Roles &amp; Screens) and users (Admin → Users). Its masters start empty.
+          </p>
+        </div>
         {result.systemUser && (
           <div style={{ marginTop: 16, background: '#fef9c3', border: '1px solid #fde68a', borderRadius: 8, padding: 12 }}>
             <strong>Chief Admin support login:</strong>
             <p style={{ margin: '6px 0 0' }}>
-              Client Code <strong>{result.client.clientCode}</strong> · Username <strong>{result.systemUser.username}</strong> ·
+              Username <strong>{result.systemUser.username}</strong> ·
               Password <strong>{result.systemUser.password}</strong>
             </p>
             <p style={{ margin: '6px 0 0', fontSize: 12, color: '#854d0e' }}>
@@ -181,6 +160,19 @@ export default function ClientCreate() {
             <input value={nextClientCode || 'Generating…'} disabled />
           </label>
           <label><span>Client Name</span><input value={form.clientName} onChange={(e) => update('clientName', e.target.value)} required /></label>
+          <label><span>Lab URL (subdomain)</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <input
+                value={form.subdomain}
+                onChange={(e) => { setSubdomainEdited(true); update('subdomain', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '')); }}
+                placeholder="e.g. care"
+                maxLength={63}
+                required
+              />
+              <span className="cell-sub" style={{ whiteSpace: 'nowrap' }}>.{BASE_DOMAIN}</span>
+            </div>
+            {form.subdomain && <span className="cell-sub">Staff will sign in at {labUrl(form.subdomain)}</span>}
+          </label>
           <label><span>Mobile</span><input value={form.mobile} onChange={(e) => update('mobile', e.target.value)} /></label>
           <label><span>Email</span><input value={form.email} onChange={(e) => update('email', e.target.value)} /></label>
           <label><span>Address</span><input value={form.address} onChange={(e) => update('address', e.target.value)} /></label>
@@ -213,8 +205,8 @@ export default function ClientCreate() {
               <option value="yes">Yes — this first cycle (the dates above) is free</option>
             </select>
           </label>
-          <label><span>Number of Users</span>
-            <input type="number" min={1} max={20} value={userCount} onChange={(e) => handleUserCountChange(e.target.value)} />
+          <label><span>Expected Users (plan amount only)</span>
+            <input type="number" min={1} max={50} value={userCount} onChange={(e) => handleUserCountChange(e.target.value)} />
           </label>
           <label><span>QR / Online Payment</span>
             <select value={form.qrPaymentRequired ? 'yes' : 'no'} onChange={(e) => update('qrPaymentRequired', e.target.value === 'yes')}>
@@ -256,7 +248,7 @@ export default function ClientCreate() {
         <p style={{ fontSize: 13, color: '#64748b', marginTop: -8 }}>
           Optional - leave empty for a single-location client. The first location is Main: its prices are the client's
           own prices, and other locations use them until the client sets their own. With 2 or more locations the
-          client's login asks for a Location, and each user below can be kept to one location.
+          lab's login asks for a Location, and each user can be kept to one location.
         </p>
         {locationRows.map((l, i) => (
           <div className="form-grid" key={i} style={{ alignItems: 'end' }}>
@@ -277,45 +269,9 @@ export default function ClientCreate() {
           + Add Location
         </button>
 
-        <h4>Users</h4>
-        {userRows.map((u, i) => (
-          <div className="form-grid" key={i} style={{ borderTop: '1px solid #eee', paddingTop: 10 }}>
-            <label><span>Username</span>
-              <input value={u.username} onChange={(e) => updateUserRow(i, 'username', e.target.value)} required />
-            </label>
-            <label><span>Name</span>
-              <input value={u.name} onChange={(e) => updateUserRow(i, 'name', e.target.value)} />
-            </label>
-            <label><span>Password</span>
-              <input type="password" value={u.password} onChange={(e) => updateUserRow(i, 'password', e.target.value)} required />
-            </label>
-            <label><span>Department</span>
-              <input value={u.department} onChange={(e) => updateUserRow(i, 'department', e.target.value)} placeholder="e.g. Laboratory" />
-            </label>
-            <label><span>Designation</span>
-              <input value={u.designation} onChange={(e) => updateUserRow(i, 'designation', e.target.value)} placeholder="e.g. Lab Technician" />
-            </label>
-            {/* Always shown so it's visible at create time; choosing one location needs 2+ named locations above. */}
-            <label><span>Location</span>
-              <select
-                value={namedLocations.length > 1 ? u.locationName : ''}
-                onChange={(e) => updateUserRow(i, 'locationName', e.target.value)}
-                disabled={namedLocations.length < 2}
-                title={namedLocations.length < 2 ? 'Add 2 or more locations above to keep this user to one location' : undefined}
-              >
-                <option value="">{namedLocations.length < 2 ? 'All locations (add 2+ locations above)' : 'All locations'}</option>
-                {namedLocations.map((name) => <option key={name} value={name}>{name} only</option>)}
-              </select>
-            </label>
-            <div><span>Roles</span>
-              <RoleCheckboxes value={u.roleNames} onChange={(roleNames) => updateUserRow(i, 'roleNames', roleNames)} />
-            </div>
-          </div>
-        ))}
-
         {error && <p className="error-text">{error}</p>}
         <button type="submit" disabled={loading} style={{ marginTop: 16 }}>
-          {loading ? 'Creating…' : 'Create Client & Users'}
+          {loading ? 'Creating…' : 'Create Client'}
         </button>
       </form>
     </div>

@@ -13,6 +13,8 @@ async function setShortName(req, res) {
   const { clientId } = req.user;
   const { testId, shortName } = req.body;
   if (!testId || !shortName?.trim()) return res.status(400).json({ message: 'testId and shortName are required' });
+  // Only one of this lab's own tests.
+  if (!(await TestMaster.count({ where: { id: Number(testId) || 0, clientId } }))) return res.status(404).json({ message: 'Test not found' });
 
   const [record] = await ClientTestShortName.findOrCreate({
     where: { clientId, testId },
@@ -27,7 +29,7 @@ async function setShortName(req, res) {
 async function downloadTemplate(req, res) {
   const { clientId } = req.user;
   const [tests, shortNames] = await Promise.all([
-    TestMaster.findAll({ where: { active: true }, order: [['testCode', 'ASC']] }),
+    TestMaster.findAll({ where: { clientId, active: true }, order: [['testCode', 'ASC']] }),
     ClientTestShortName.findAll({ where: { clientId } }),
   ]);
   const shortNameByTestId = new Map(shortNames.map((s) => [s.testId, s.shortName]));
@@ -60,8 +62,9 @@ async function previewUpload(req, res) {
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
 
+  const { clientId } = req.user;
   const testCodes = [...new Set(rows.map((r) => String(r.TEST_CODE || '').trim()).filter(Boolean))];
-  const tests = await TestMaster.findAll({ where: { testCode: testCodes } });
+  const tests = await TestMaster.findAll({ where: { clientId, testCode: testCodes } });
   const testByCode = new Map(tests.map((t) => [t.testCode, t]));
 
   const preview = rows.map((r, idx) => {
@@ -100,7 +103,7 @@ async function commitUpload(req, res) {
 
   const results = { success: [], errors: [] };
   for (const row of rows) {
-    const test = await TestMaster.findOne({ where: { testCode: row.testCode } });
+    const test = await TestMaster.findOne({ where: { clientId, testCode: row.testCode } });
     const shortName = String(row.shortName || '').trim();
     if (!test || !shortName) {
       results.errors.push({ testCode: row.testCode, reason: 'Invalid test code or short name' });

@@ -1,4 +1,4 @@
-const { sequelize, ClientLocation, ClientLocationTestPrice } = require('../models');
+const { sequelize, ClientLocation, ClientLocationTestPrice, ClientUserLocation } = require('../models');
 
 /** A client's active locations, Main first. */
 function activeLocations(clientId) {
@@ -9,27 +9,36 @@ function activeLocations(clientId) {
 }
 
 /**
+ * The locations a user is tagged to, or null when they may work at every
+ * location. Older single-location users (locationId only) count as tagged to it.
+ */
+async function allowedLocationIds(user) {
+  if (!user || user.allLocations) return null;
+  const tagged = await ClientUserLocation.findAll({ where: { userId: user.id }, attributes: ['locationId'] });
+  const ids = tagged.map((t) => t.locationId);
+  if (ids.length === 0 && user.locationId) ids.push(user.locationId);
+  return ids;
+}
+
+/**
  * The location a login works at, checked against the user's own access.
  * With one location (or none) nothing is picked - that one is used. With
- * several, the login screen's pick is required; a single-location user may
- * only pick their own. `user` null = Chief Admin support login (all locations).
+ * several, the login screen's pick is required, unless the user is tagged to
+ * just one, which is then used. A tagged user may only pick their own.
+ * `user` null = Chief Admin support login (all locations).
  * Returns { location } (null when the client has no locations) or { error }.
  */
 async function resolveLoginLocation(clientId, user, requestedId) {
   const locations = await activeLocations(clientId);
   if (locations.length === 0) return { location: null };
-  const own = user && !user.allLocations && user.locationId ? user.locationId : null;
-  if (own && !locations.some((l) => l.id === own)) {
-    return { error: 'Your location is inactive. Please contact your admin.' };
-  }
-  if (locations.length === 1) {
-    return own && own !== locations[0].id ? { error: 'Your location is inactive. Please contact your admin.' } : { location: locations[0] };
-  }
+  const allowed = await allowedLocationIds(user);
+  const usable = allowed ? locations.filter((l) => allowed.includes(l.id)) : locations;
+  if (usable.length === 0) return { error: 'You are not tagged to any active location. Please contact your admin.' };
+  if (usable.length === 1 && (!requestedId || locations.length === 1)) return { location: usable[0] };
   const picked = locations.find((l) => l.id === Number(requestedId));
   if (!picked) return { error: 'Select a location' };
-  if (own && picked.id !== own) {
-    const ownName = locations.find((l) => l.id === own)?.name;
-    return { error: `This user can log in only at ${ownName}` };
+  if (!usable.includes(picked)) {
+    return { error: `This user can log in only at ${usable.map((l) => l.name).join(', ')}` };
   }
   return { location: picked };
 }
@@ -81,5 +90,6 @@ async function backfillMainLocation(clientId, mainId) {
 }
 
 module.exports = {
+  allowedLocationIds,
   activeLocations, resolveLoginLocation, locationWhere, sessionLocationId, applyLocationPrices, backfillMainLocation, locationInfo,
 };

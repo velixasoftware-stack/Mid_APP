@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 const {
   Client, ClientSubscription, ClientUser, ClientLocation, Role, ChiefAdmin, Bill, ClientPayment, sequelize,
 } = require('../models');
+const { SALES_ROLES, ALL_SCREEN_KEYS } = require('../utils/roles');
+const { normalizeSubdomain, subdomainProblem, clientUrl } = require('../utils/tenant');
 const { activeLocations, resolveLoginLocation, locationInfo } = require('../utils/location');
 const { Op, fn, col } = require('sequelize');
 const { calculatePlanAmount } = require('../utils/pricing');
@@ -129,13 +131,21 @@ async function createInitialSubscription(client, t, range, free = false) {
 async function createClient(req, res) {
   const {
     clientName, mobile, email, address, salesPerson, marketingPersonPrice, monthlyAmount: monthlyAmountOverride,
-    startDate, endDate, users, qrPaymentRequired, isFreeTrial, locations,
+    startDate, endDate, qrPaymentRequired, isFreeTrial, locations,
   } = req.body;
+  // Users and roles are never created here - the lab creates them on its own URL
+  // (Chief Admin can sign in there with their own credentials to set up the first ones).
+  const subdomain = normalizeSubdomain(req.body.subdomain);
 
-  if (!clientName || !startDate || !endDate) {
+  if (!clientName || !startDate || !endDate || !req.body.subdomain) {
     return res.status(400).json({
-      message: 'clientName, startDate and endDate are required',
+      message: 'clientName, subdomain, startDate and endDate are required',
     });
+  }
+  const subdomainError = subdomainProblem(req.body.subdomain);
+  if (subdomainError) return res.status(400).json({ message: subdomainError });
+  if (await Client.findOne({ where: { subdomain } })) {
+    return res.status(409).json({ message: `${subdomain} is already used by another client` });
   }
   if (new Date(endDate) < new Date(startDate)) {
     return res.status(400).json({ message: 'endDate cannot be before startDate' });
@@ -158,31 +168,6 @@ async function createClient(req, res) {
     locationNames.add(l.name.toLowerCase());
   }
 
-  const userList = Array.isArray(users) ? users : [];
-  const seenUsernames = new Set();
-  for (const u of userList) {
-    const roleNames = Array.isArray(u.roleNames) ? u.roleNames : (u.roleName ? [u.roleName] : []);
-    u.roleNames = roleNames;
-    u.username = (u.username || '').toString().trim();
-    if (!u.username || !u.password || roleNames.length === 0) {
-      return res.status(400).json({ message: 'Each user needs a username, password and at least one role' });
-    }
-    // Checked up front - both would otherwise hit the (clientId, username)
-    // unique index mid-transaction and surface only as "Validation error".
-    const key = u.username.toLowerCase();
-    if (key === SYSTEM_USERNAME) {
-      return res.status(400).json({ message: `"${u.username}" is reserved for the Chief Admin support login - please use another username (e.g. admin).` });
-    }
-    if (seenUsernames.has(key)) {
-      return res.status(400).json({ message: `Username "${u.username}" is entered more than once - each user needs a different username.` });
-    }
-    seenUsernames.add(key);
-    u.locationName = (u.locationName || '').toString().trim();
-    if (u.locationName && !locationNames.has(u.locationName.toLowerCase())) {
-      return res.status(400).json({ message: `User "${u.username}": location "${u.locationName}" is not in the locations list` });
-    }
-  }
-
   const marketingFee = Number(marketingPersonPrice) || 0;
   if (marketingFee < 0) return res.status(400).json({ message: 'marketingPersonPrice cannot be negative' });
 
@@ -193,13 +178,13 @@ async function createClient(req, res) {
       return res.status(400).json({ message: 'monthlyAmount must be a non-negative number' });
     }
   } else {
-    monthlyAmount = calculatePlanAmount(userList.length) + marketingFee;
+    monthlyAmount = calculatePlanAmount(0) + marketingFee;
   }
 
   try {
     const result = await sequelize.transaction(async (t) => {
       const client = await Client.create({
-        clientCode, clientName, mobile, email, address, salesPerson: assignedSalesPerson,
+        clientCode, subdomain, clientName, mobile, email, address, salesPerson: assignedSalesPerson,
         marketingPersonPrice: marketingFee, monthlyAmount,
         // A free trial's initial cycle is already PAID (see createInitialSubscription
         // below) - reflect that immediately instead of showing PENDING until the next
@@ -216,26 +201,6 @@ async function createClient(req, res) {
         locationIdByName.set(l.name.toLowerCase(), created.id);
       }
 
-      const createdUsers = [];
-      for (const u of userList) {
-        const roles = await Role.findAll({ where: { name: u.roleNames }, transaction: t });
-        if (roles.length !== u.roleNames.length) {
-          const found = new Set(roles.map((r) => r.name));
-          const missing = u.roleNames.filter((n) => !found.has(n));
-          throw new Error(`Unknown role(s): ${missing.join(', ')}`);
-        }
-        const passwordHash = await bcrypt.hash(u.password, 10);
-        // Held to one location only when the client really has several.
-        const ownLocationId = locationList.length > 1 && u.locationName ? locationIdByName.get(u.locationName.toLowerCase()) : null;
-        const created = await ClientUser.create({
-          clientId: client.id, username: u.username, passwordHash, name: u.name,
-          department: u.department, designation: u.designation,
-          allLocations: !ownLocationId, locationId: ownLocationId,
-        }, { transaction: t });
-        await created.setRoles(roles, { transaction: t });
-        createdUsers.push({ id: created.id, username: created.username, roles: roles.map((r) => r.name) });
-      }
-
       // One Chief-Admin support login per client, auto-created here - lets
       // Chief Admin log in (client code + "chiefadmin" + the standard
       // support password below - the same on every client if
@@ -243,7 +208,7 @@ async function createClient(req, res) {
       // just for this client) to help troubleshoot, without ever touching
       // the client's own credentials. Never counted as one of the client's
       // own billable users.
-      const adminRole = await Role.findOne({ where: { name: 'ADMIN' }, transaction: t });
+      const adminRole = await Role.findOne({ where: { name: 'ADMIN', clientId: null }, transaction: t });
       let systemUserCredentials = null;
       if (adminRole) {
         const systemPassword = SUPPORT_LOGIN_PASSWORD || generateReadablePassword();
@@ -256,7 +221,7 @@ async function createClient(req, res) {
         systemUserCredentials = { username: 'chiefadmin', password: systemPassword };
       }
 
-      return { client, users: createdUsers, locations: locationList.map((l) => l.name), systemUser: systemUserCredentials };
+      return { client, url: clientUrl(client.subdomain), locations: locationList.map((l) => l.name), systemUser: systemUserCredentials };
     });
 
     return res.status(201).json(result);
@@ -364,6 +329,8 @@ async function listClients(req, res) {
   const data = clients.map((c) => ({
     id: c.id,
     clientCode: c.clientCode,
+    subdomain: c.subdomain,
+    url: clientUrl(c.subdomain),
     clientName: c.clientName,
     mobile: c.mobile,
     email: c.email,
@@ -391,7 +358,7 @@ async function getClient(req, res) {
   if (!client) return res.status(404).json({ message: 'Client not found' });
 
   const paidThrough = await getPaidThroughDate(client.id);
-  return res.json({ ...client.toJSON(), paidThrough });
+  return res.json({ ...client.toJSON(), url: clientUrl(client.subdomain), paidThrough });
 }
 
 // POST /api/clients/:id/impersonate  (Chief Admin, ADMIN role only)
@@ -406,7 +373,7 @@ async function getClient(req, res) {
 async function mintSystemUserSession(client, locationId = null) {
   let systemUser = await ClientUser.findOne({ where: { clientId: client.id, isSystemUser: true } });
   if (!systemUser) {
-    const adminRole = await Role.findOne({ where: { name: 'ADMIN' } });
+    const adminRole = await Role.findOne({ where: { name: 'ADMIN', clientId: null } });
     if (!adminRole) return { error: 'ADMIN role not configured' };
     systemUser = await ClientUser.create({
       clientId: client.id, username: 'chiefadmin',
@@ -422,10 +389,10 @@ async function mintSystemUserSession(client, locationId = null) {
   if (picked.error) return { error: picked.error };
 
   const roles = (await systemUser.getRoles()).map((r) => r.name);
-  // A fresh session id evicts any session already active for this support
-  // login elsewhere, same single-session rule every other login follows.
+  // The support login is shared by every Chief Admin user, so it may have
+  // several sessions at once (auth.middleware skips the single-session check
+  // for it) - a new one never logs out a Chief Admin already in this client.
   const sessionId = crypto.randomUUID();
-  await systemUser.update({ currentSessionId: sessionId });
   const token = signToken({
     type: 'CLIENT_USER', id: systemUser.id, clientId: client.id, clientCode: client.clientCode, roles, sessionId,
     locationId: picked.location?.id || null,
@@ -438,11 +405,15 @@ async function mintSystemUserSession(client, locationId = null) {
 
   return {
     token,
-    user: { id: systemUser.id, username: systemUser.username, name: systemUser.name, roles, type: 'CLIENT_USER' },
+    user: {
+      id: systemUser.id, username: systemUser.username, name: systemUser.name, roles, type: 'CLIENT_USER',
+      isAdmin: true, screens: [...ALL_SCREEN_KEYS],
+    },
     client: {
-      id: client.id, clientCode: client.clientCode, clientName: client.clientName,
+      id: client.id, subdomain: client.subdomain, clientCode: client.clientCode, clientName: client.clientName,
       paymentStatus, allowBillCancellationRefund: client.allowBillCancellationRefund,
       qrPaymentRequired: client.qrPaymentRequired,
+      requireBarcodeReceive: !!client.requireBarcodeReceive,
       ...(await locationInfo(client.id, picked.location)),
     },
   };
@@ -515,8 +486,18 @@ async function updateClient(req, res) {
 
   const {
     clientName, mobile, email, address, salesPerson, marketingPersonPrice, active, allowBillCancellationRefund,
-    qrPaymentRequired, monthlyAmount: monthlyAmountOverride,
+    qrPaymentRequired, monthlyAmount: monthlyAmountOverride, requireBarcodeReceive,
   } = req.body;
+
+  let subdomain = client.subdomain;
+  if (req.body.subdomain !== undefined && normalizeSubdomain(req.body.subdomain) !== client.subdomain) {
+    const problem = subdomainProblem(req.body.subdomain);
+    if (problem) return res.status(400).json({ message: problem });
+    subdomain = normalizeSubdomain(req.body.subdomain);
+    if (await Client.findOne({ where: { subdomain, id: { [Op.ne]: client.id } } })) {
+      return res.status(409).json({ message: `${subdomain} is already used by another client` });
+    }
+  }
 
   let monthlyAmount = client.monthlyAmount;
   let marketingFee = client.marketingPersonPrice;
@@ -537,6 +518,7 @@ async function updateClient(req, res) {
   }
 
   await client.update({
+    subdomain,
     clientName: clientName ?? client.clientName,
     mobile: mobile ?? client.mobile,
     email: email ?? client.email,
@@ -547,17 +529,16 @@ async function updateClient(req, res) {
     active: active ?? client.active,
     allowBillCancellationRefund: allowBillCancellationRefund ?? client.allowBillCancellationRefund,
     qrPaymentRequired: qrPaymentRequired ?? client.qrPaymentRequired,
+    requireBarcodeReceive: requireBarcodeReceive ?? client.requireBarcodeReceive,
   });
   return res.json(client);
 }
 
 // GET /api/clients/marketing-persons  (any Chief-Admin type - used by the Sales Person picker)
 async function listMarketingPersons(req, res) {
-  const marketingRole = await Role.findOne({ where: { name: 'MARKETING' } });
-  if (!marketingRole) return res.json([]);
-
+  // Marketing and Marketing Lead users can both be a client's Sales Person.
   const users = await ChiefAdmin.findAll({
-    include: [{ model: Role, where: { id: marketingRole.id }, through: { attributes: [] } }],
+    include: [{ model: Role, where: { name: SALES_ROLES, clientId: null }, through: { attributes: [] } }],
     attributes: ['id', 'username', 'name'],
     where: { active: true },
   });
@@ -584,7 +565,7 @@ async function previewNextClientCode(req, res) {
 // logins are never touched here, only missing ones get created (each with
 // its own random password, same as before this env var existed).
 async function backfillSystemUsers() {
-  const adminRole = await Role.findOne({ where: { name: 'ADMIN' } });
+  const adminRole = await Role.findOne({ where: { name: 'ADMIN', clientId: null } });
   if (!adminRole) return;
 
   const clients = await Client.findAll({

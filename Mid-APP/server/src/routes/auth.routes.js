@@ -2,12 +2,12 @@ const router = require('express').Router();
 const { authenticate } = require('../middleware/auth.middleware');
 const { loginLimiter, signupLimiter, locationLookupLimiter } = require('../middleware/rateLimit');
 const {
-  chiefAdminLogin, clientUserLogin, listLoginLocations, selfRegister, changeOwnPassword, logout,
+  chiefAdminLogin, clientUserLogin, getLoginTenant, changeOwnPassword, logout,
 } = require('../controllers/auth.controller');
 
 router.post('/chief-admin/login', loginLimiter, chiefAdminLogin);
 router.post('/login', loginLimiter, clientUserLogin);
-router.get('/locations', locationLookupLimiter, listLoginLocations);
+router.get('/tenant', locationLookupLimiter, getLoginTenant); // which lab this URL is
 // Self sign-up is switched off - new clients are created by Chief Admin only.
 router.post('/self-register', (_req, res) => res.status(403).json({ message: 'Self sign-up is not available. Please contact Velixa to create your account.' }));
 router.put('/change-password', authenticate, changeOwnPassword);

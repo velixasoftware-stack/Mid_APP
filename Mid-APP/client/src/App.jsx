@@ -8,10 +8,11 @@ import AppHome from './pages/AppHome';
 import ChiefAdminDashboard from './pages/ChiefAdmin/Dashboard';
 import ClientCreate from './pages/ChiefAdmin/ClientCreate';
 import ClientDetail from './pages/ChiefAdmin/ClientDetail';
-import ChiefAdminMasters from './pages/ChiefAdmin/Masters';
-import PatientTitles from './pages/ChiefAdmin/PatientTitles';
 import ChiefAdminUsers from './pages/ChiefAdmin/ChiefAdminUsers';
-import TestRemoval from './pages/ChiefAdmin/TestRemoval';
+import RemovedParameters from './pages/ChiefAdmin/RemovedParameters';
+import SalesRoleScreens from './pages/ChiefAdmin/SalesRoleScreens';
+import ClientMessaging from './pages/ChiefAdmin/ClientMessaging';
+import LabIntegration from './pages/ChiefAdmin/LabIntegration';
 import ClientDataReset from './pages/ChiefAdmin/ClientDataReset';
 import PublicReport from './pages/PublicReport';
 import ChiefAdminTickets from './pages/ChiefAdmin/Tickets';
@@ -23,7 +24,13 @@ import ResetPassword from './pages/ResetPassword';
 import Masters from './pages/Admin/Masters';
 import Payors from './pages/Admin/Payors';
 import Tickets from './pages/Admin/Tickets';
-import RoleScreens from './pages/Admin/RoleScreens';
+import Roles from './pages/Admin/Roles';
+import Users from './pages/Admin/Users';
+import Locations from './pages/Admin/Locations';
+import { ChiefTestMaster, ChiefPatientTitles, ChiefTestRemoval } from './pages/ChiefAdmin/MasterScope';
+import TestMaster from './pages/Admin/TestMaster';
+import PatientTitles from './pages/Admin/PatientTitles';
+import TestRemoval from './pages/Admin/TestRemoval';
 import FrontDesk from './pages/FrontOffice/FrontDesk';
 import Orders from './pages/FrontOffice/Orders';
 import EditOrder from './pages/FrontOffice/EditOrder';
@@ -35,6 +42,8 @@ import LabReport from './pages/Lab/LabReport';
 import Reports from './pages/Manager/Reports';
 import ReportBranding from './pages/Manager/ReportBranding';
 import PayorInvoices from './pages/Manager/PayorInvoices';
+import DoctorCommission from './pages/Manager/DoctorCommission';
+import BarcodeReceive from './pages/Lab/BarcodeReceive';
 import PayorInvoiceView from './pages/Manager/PayorInvoiceView';
 import TestParameters from './pages/Manager/TestParameters';
 
@@ -53,19 +62,23 @@ export default function App() {
         element={<ProtectedRoute type="CHIEF_ADMIN"><ChiefAdminLayout /></ProtectedRoute>}
       >
         <Route index element={<ChiefAdminDashboard />} />
-        <Route path="clients/new" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING']}><ClientCreate /></ProtectedRoute>} />
+        <Route path="clients/new" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ClientCreate /></ProtectedRoute>} />
         <Route path="clients/:id" element={<ClientDetail />} />
-        <Route path="masters" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><ChiefAdminMasters /></ProtectedRoute>} />
-        <Route path="patient-titles" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><PatientTitles /></ProtectedRoute>} />
-        <Route path="test-removal" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><TestRemoval /></ProtectedRoute>} />
-        <Route path="data-reset" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><ClientDataReset /></ProtectedRoute>} />
-        <Route path="users" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><ChiefAdminUsers /></ProtectedRoute>} />
-        <Route path="tickets" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING']}><ChiefAdminTickets /></ProtectedRoute>} />
-        <Route path="integrations" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><Integrations /></ProtectedRoute>} />
-        <Route path="sales-dashboard" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING']}><SalesDashboard /></ProtectedRoute>} />
-        <Route path="team-passwords" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING']}><TeamPasswordReset /></ProtectedRoute>} />
-        <Route path="role-screen-defaults" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><RoleScreenDefaults /></ProtectedRoute>} />
-        <Route path="announcements" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><Announcements /></ProtectedRoute>} />
+        <Route path="masters" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefTestMaster /></ProtectedRoute>} />
+        <Route path="patient-titles" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefPatientTitles /></ProtectedRoute>} />
+        <Route path="test-removal" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefTestRemoval /></ProtectedRoute>} />
+        <Route path="removed-parameters" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><RemovedParameters /></ProtectedRoute>} />
+        <Route path="data-reset" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ClientDataReset /></ProtectedRoute>} />
+        <Route path="users" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefAdminUsers /></ProtectedRoute>} />
+        <Route path="sales-role-screens" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><SalesRoleScreens /></ProtectedRoute>} />
+        <Route path="client-messaging" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><ClientMessaging /></ProtectedRoute>} />
+        <Route path="lab-integration" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING_LEAD']}><LabIntegration /></ProtectedRoute>} />
+        <Route path="tickets" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefAdminTickets /></ProtectedRoute>} />
+        <Route path="integrations" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><Integrations /></ProtectedRoute>} />
+        <Route path="sales-dashboard" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><SalesDashboard /></ProtectedRoute>} />
+        <Route path="team-passwords" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><TeamPasswordReset /></ProtectedRoute>} />
+        <Route path="role-screen-defaults" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><RoleScreenDefaults /></ProtectedRoute>} />
+        <Route path="announcements" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><Announcements /></ProtectedRoute>} />
         <Route path="reset-password" element={<ProtectedRoute type="CHIEF_ADMIN"><ResetPassword /></ProtectedRoute>} />
       </Route>
 
@@ -74,22 +87,31 @@ export default function App() {
         element={<ProtectedRoute type="CLIENT_USER"><AppLayout /></ProtectedRoute>}
       >
         <Route index element={<AppHome />} />
-        <Route path="masters" element={<ProtectedRoute type="CLIENT_USER" roles={['MASTER_MANAGER']}><Masters /></ProtectedRoute>} />
-        <Route path="payors" element={<ProtectedRoute type="CLIENT_USER" roles={['MASTER_MANAGER']}><Payors /></ProtectedRoute>} />
+        {/* Lab pages: access comes from the screens the user's roles give (built-in or the lab's own). */}
+        <Route path="masters" element={<ProtectedRoute type="CLIENT_USER" screens={['masters']}><Masters /></ProtectedRoute>} />
+        <Route path="test-master" element={<ProtectedRoute type="CLIENT_USER" screens={['masters']}><TestMaster /></ProtectedRoute>} />
+        <Route path="patient-titles" element={<ProtectedRoute type="CLIENT_USER" screens={['masters']}><PatientTitles /></ProtectedRoute>} />
+        <Route path="test-removal" element={<ProtectedRoute type="CLIENT_USER" screens={['masters']}><TestRemoval /></ProtectedRoute>} />
+        <Route path="payors" element={<ProtectedRoute type="CLIENT_USER" screens={['payors']}><Payors /></ProtectedRoute>} />
         <Route path="tickets" element={<Tickets />} />
-        <Route path="billing" element={<ProtectedRoute type="CLIENT_USER" roles={['FRONT_OFFICE']}><FrontDesk /></ProtectedRoute>} />
-        <Route path="orders" element={<ProtectedRoute type="CLIENT_USER" roles={['FRONT_OFFICE', 'MANAGER']}><Orders /></ProtectedRoute>} />
-        <Route path="orders/:billId/edit" element={<ProtectedRoute type="CLIENT_USER" roles={['FRONT_OFFICE', 'MANAGER']}><EditOrder /></ProtectedRoute>} />
-        <Route path="billing/print/:billId" element={<ProtectedRoute type="CLIENT_USER" roles={['FRONT_OFFICE', 'MANAGER']}><BillPrint /></ProtectedRoute>} />
-        <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" roles={['LAB_USER']}><Laboratory /></ProtectedRoute>} />
-        <Route path="pending-tests" element={<ProtectedRoute type="CLIENT_USER" roles={['FRONT_OFFICE', 'LAB_USER', 'MANAGER']}><PendingTests /></ProtectedRoute>} />
-        <Route path="report/:billId" element={<ProtectedRoute type="CLIENT_USER" roles={['LAB_USER', 'FRONT_OFFICE', 'MANAGER']}><LabReport /></ProtectedRoute>} />
-        <Route path="reports" element={<ProtectedRoute type="CLIENT_USER" roles={['MANAGER']}><Reports /></ProtectedRoute>} />
-        <Route path="report-branding" element={<ProtectedRoute type="CLIENT_USER" roles={['MANAGER']}><ReportBranding /></ProtectedRoute>} />
-        <Route path="payor-invoices" element={<ProtectedRoute type="CLIENT_USER" roles={['MANAGER']}><PayorInvoices /></ProtectedRoute>} />
-        <Route path="payor-invoices/:invoiceId" element={<ProtectedRoute type="CLIENT_USER" roles={['MANAGER']}><PayorInvoiceView /></ProtectedRoute>} />
-        <Route path="test-parameters" element={<ProtectedRoute type="CLIENT_USER" roles={['MANAGER', 'MASTER_MANAGER']}><TestParameters /></ProtectedRoute>} />
-        <Route path="role-screens" element={<ProtectedRoute type="CLIENT_USER" roles={['ADMIN']}><RoleScreens /></ProtectedRoute>} />
+        <Route path="billing" element={<ProtectedRoute type="CLIENT_USER" screens={['billing']}><FrontDesk /></ProtectedRoute>} />
+        <Route path="orders" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><Orders /></ProtectedRoute>} />
+        <Route path="orders/:billId/edit" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><EditOrder /></ProtectedRoute>} />
+        <Route path="billing/print/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><BillPrint /></ProtectedRoute>} />
+        <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab']}><Laboratory /></ProtectedRoute>} />
+        <Route path="barcode-receive" element={<ProtectedRoute type="CLIENT_USER" screens={['barcode-receive','lab']}><BarcodeReceive /></ProtectedRoute>} />
+        <Route path="pending-tests" element={<ProtectedRoute type="CLIENT_USER" screens={['pending-tests']}><PendingTests /></ProtectedRoute>} />
+        <Route path="report/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['lab','billing','orders','reports','pending-tests']}><LabReport /></ProtectedRoute>} />
+        <Route path="reports" element={<ProtectedRoute type="CLIENT_USER" screens={['reports']}><Reports /></ProtectedRoute>} />
+        <Route path="report-branding" element={<ProtectedRoute type="CLIENT_USER" screens={['report-branding']}><ReportBranding /></ProtectedRoute>} />
+        <Route path="payor-invoices" element={<ProtectedRoute type="CLIENT_USER" screens={['payor-invoices']}><PayorInvoices /></ProtectedRoute>} />
+        <Route path="doctor-commission" element={<ProtectedRoute type="CLIENT_USER" screens={['doctor-commission']}><DoctorCommission /></ProtectedRoute>} />
+        <Route path="payor-invoices/:invoiceId" element={<ProtectedRoute type="CLIENT_USER" screens={['payor-invoices']}><PayorInvoiceView /></ProtectedRoute>} />
+        <Route path="test-parameters" element={<ProtectedRoute type="CLIENT_USER" screens={['test-parameters','masters']}><TestParameters /></ProtectedRoute>} />
+        <Route path="users" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Users /></ProtectedRoute>} />
+        <Route path="locations" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Locations /></ProtectedRoute>} />
+        <Route path="roles" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Roles /></ProtectedRoute>} />
+        <Route path="role-screens" element={<Navigate to="/app/roles" replace />} />
         <Route path="reset-password" element={<ProtectedRoute type="CLIENT_USER"><ResetPassword /></ProtectedRoute>} />
       </Route>
 
