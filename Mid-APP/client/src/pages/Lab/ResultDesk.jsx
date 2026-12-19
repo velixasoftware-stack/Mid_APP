@@ -290,10 +290,6 @@ export default function ResultDesk({ stage }) {
                   </label>
                 ))}
               </div>
-              <button type="button" className="rd-all" disabled={busy || picked.length === 0}
-                onClick={() => run(() => (editing ? saveTests(picked) : approve(picked)), { advance: true })}>
-                {editing ? '💾' : '✓'} {mode.allLabel} {picked.length} test{picked.length === 1 ? '' : 's'}
-              </button>
             </>
           )}
         </section>
@@ -304,6 +300,11 @@ export default function ResultDesk({ stage }) {
             <h3>Results</h3>
             {order && picked.length > 0 && (
               <span className="rd-head-tools">
+                <button type="button" className="rd-main-btn" disabled={busy}
+                  title={editing ? 'Save the ticked tests\' results; complete tests go to their next step' : 'Approve the ticked tests'}
+                  onClick={() => run(() => (editing ? saveTests(picked) : approve(picked)), { advance: true })}>
+                  {editing ? '💾 Result Save' : '✓ Approve'}{picked.length > 1 ? ` (${picked.length})` : ''}
+                </button>
                 <button type="button" className="secondary" onClick={() => setWin('history')}>🕘 Previous Results</button>
                 <button type="button" className="secondary" onClick={preview} title="Opens the provisional report in a new tab">👁 Preview</button>
                 {editing && <button type="button" className="secondary" onClick={() => setWin('editor')}>Full editor</button>}
@@ -319,7 +320,20 @@ export default function ResultDesk({ stage }) {
                 <span>Order <b>{order.billNo}</b></span>
                 <span>Reg. <b>{fmtDT(order.bill.createdAt)}</b></span>
               </div>
-              {picked.map((s, ti) => (
+              {/* The column header stays put; only the tests below it scroll. */}
+              <div className="rd-head-wrap">
+              <table className="rd-table rd-fixed rd-head-table">
+                <colgroup>
+                        <col style={{ width: '5%' }} /><col style={{ width: '19%' }} /><col style={{ width: '13%' }} /><col style={{ width: '8%' }} />
+                        <col style={{ width: '14%' }} /><col style={{ width: '11%' }} /><col style={{ width: '7%' }} /><col style={{ width: '12%' }} /><col style={{ width: '11%' }} />
+                      </colgroup>
+                <thead>
+                  <tr><th>#</th><th>Parameter</th><th>Result</th><th>Unit</th><th>Normal Range</th><th>Method</th><th>Flag</th><th>Previous</th><th>Delta</th></tr>
+                </thead>
+              </table>
+              </div>
+              <div className="rd-scroll">
+              {picked.map((s) => (
                 <div key={s.id} className="rd-test-block">
                   <div className="rd-test-title">
                     <strong>{testOf(s).testName}</strong>
@@ -330,16 +344,11 @@ export default function ResultDesk({ stage }) {
                   {s.grossing?.description && <p className="rd-gross"><b>Gross:</b> {s.grossing.description}</p>}
                   <div className="rd-table-wrap">
                     <table className="rd-table rd-fixed">
-                      {/* Same column widths in every test's table, so one header row (on the first test) lines up for all. */}
+                      {/* Same column widths as the header above, so its columns line up. */}
                       <colgroup>
                         <col style={{ width: '5%' }} /><col style={{ width: '19%' }} /><col style={{ width: '13%' }} /><col style={{ width: '8%' }} />
                         <col style={{ width: '14%' }} /><col style={{ width: '11%' }} /><col style={{ width: '7%' }} /><col style={{ width: '12%' }} /><col style={{ width: '11%' }} />
                       </colgroup>
-                      {ti === 0 && (
-                        <thead>
-                          <tr><th>#</th><th>Parameter</th><th>Result</th><th>Unit</th><th>Normal Range</th><th>Method</th><th>Flag</th><th>Previous</th><th>Delta</th></tr>
-                        </thead>
-                      )}
                       <tbody>
                         {paramsOf(s).map((p, i) => {
                           const v = values[s.id]?.[p.id] ?? '';
@@ -375,19 +384,11 @@ export default function ResultDesk({ stage }) {
                       ? <p className="cell-sub">Table-style remarks - use the Full editor to change them.</p>
                       : <textarea rows={1} placeholder="Remarks (if any)…" value={remarks[s.id] || ''} readOnly={!editing}
                           onChange={(e) => setRemarks((r) => ({ ...r, [s.id]: e.target.value }))} />}
-                    {editing ? (
-                      <>
-                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => saveTests([s]), { advance: picked.length === 1 })}>💾 Save</button>
-                      </>
-                    ) : (
-                      <>
-                        {s.workflowSteps?.length > 0 && <button type="button" className="rd-reject" disabled={busy} onClick={() => reject(s)}>✕ Reject</button>}
-                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => approve([s]), { advance: picked.length === 1 })}>✓ {stage === 'DOCTOR_APPROVAL' ? 'Approve & Release' : 'Verify'}</button>
-                      </>
-                    )}
+                    {!editing && s.workflowSteps?.length > 0 && <button type="button" className="rd-reject" disabled={busy} onClick={() => reject(s)}>✕ Reject</button>}
                   </div>
                 </div>
               ))}
+              </div>
             </>
           )}
         </section>
