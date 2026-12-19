@@ -12,7 +12,7 @@ import ReviewResults from './ReviewResults';
  * Result Entry edits and submits results; the review steps approve or send back.
  */
 const MODE = {
-  RESULT_ENTRY: { title: 'Result Entry', listTitle: 'Pending Patients', pill: 'Pending', allLabel: 'Submit' },
+  RESULT_ENTRY: { title: 'Result Entry', listTitle: 'Pending Patients', pill: 'Pending', allLabel: 'Save' },
   QUALITY_REVIEW: { title: 'Quality Review', listTitle: 'Awaiting Review', pill: 'To review', allLabel: 'Approve' },
   DOCTOR_APPROVAL: { title: 'Doctor Approval', listTitle: 'Awaiting Approval', pill: 'To approve', allLabel: 'Approve & Release' },
 };
@@ -102,53 +102,6 @@ function HistoryWindow({ order, tests, previous, values, onClose }) {
   );
 }
 
-/** Preview window: the ticked tests as they will read on the report. */
-function PreviewWindow({ order, tests, values, remarks, onClose }) {
-  return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card rd-modal rd-preview" onClick={(e) => e.stopPropagation()}>
-        <div className="rd-modal-head">
-          <h3>Result Preview</h3>
-          <span style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="secondary" onClick={() => window.print()}>Print</button>
-            <button type="button" className="secondary" onClick={onClose}>Close</button>
-          </span>
-        </div>
-        <div className="rd-preview-page">
-          <div className="rd-preview-patient">
-            <div><span>Patient</span><b>{nameOf(order.patient)}</b></div>
-            <div><span>Order ID</span><b>{order.billNo}</b></div>
-            <div><span>Age / Gender</span><b>{ageGender(order.patient)}</b></div>
-            <div><span>UMR</span><b>{order.patient?.umr}</b></div>
-          </div>
-          {tests.map((s) => (
-            <div key={s.id} className="rd-preview-test">
-              <h4>{testOf(s).testName}</h4>
-              <table>
-                <thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Bio. Ref. Interval</th><th>Method</th></tr></thead>
-                <tbody>
-                  {paramsOf(s).filter((p) => !p.isInterpretation && hasValue(values[s.id]?.[p.id])).map((p) => (
-                    <tr key={p.id}>
-                      <td>{p.parameterName}</td>
-                      <td className={flagOf(values[s.id][p.id], p) ? 'rd-abn' : ''}><b>{values[s.id][p.id]}</b></td>
-                      <td>{p.unit || ''}</td><td>{rangeText(p)}</td><td>{p.method || '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {paramsOf(s).filter((p) => p.isInterpretation && hasValue(values[s.id]?.[p.id])).map((p) => (
-                <p key={p.id}><b>{p.parameterName}:</b> {values[s.id][p.id]}</p>
-              ))}
-              {testOf(s).sampleType && <p><b>Sample Type:</b> {testOf(s).sampleType}</p>}
-              {hasValue(remarks[s.id]) && <p><b>Remarks:</b> {remarks[s.id]}</p>}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function ResultDesk({ stage }) {
   const mode = MODE[stage];
   const editing = stage === 'RESULT_ENTRY';
@@ -163,7 +116,9 @@ export default function ResultDesk({ stage }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [win, setWin] = useState(null); // 'history' | 'preview' | 'editor'
+  const [win, setWin] = useState(null); // 'history' | 'editor'
+  // After a save / approval the next patient in the list opens by itself.
+  const [goTo, setGoTo] = useState(null);
 
   async function load() {
     const { data } = await api.get('/lab/samples', { params: { stage } });
@@ -202,11 +157,18 @@ export default function ResultDesk({ stage }) {
   const order = orders.find((o) => o.billId === billId) || null;
   const picked = order ? order.samples.filter((s) => checked.has(s.id)) : [];
   useEffect(() => { if (page >= pages) setPage(pages - 1); }, [pages, page]);
+  useEffect(() => {
+    if (goTo === null) return;
+    const next = orders.find((o) => o.billId === goTo) || (orders.some((o) => o.billId === billId) ? null : orders[0]);
+    setGoTo(null);
+    if (next) pick(next, { keepMessage: true }); else if (!orders.some((o) => o.billId === billId)) setBillId(null);
+  }, [orders, goTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function pick(o) {
+  function pick(o, { keepMessage = false } = {}) {
     setBillId(o.billId);
     setChecked(new Set(o.samples.length ? [o.samples[0].id] : []));
-    setError(''); setMessage(''); setPrevious({});
+    setPrevious({});
+    if (!keepMessage) { setError(''); setMessage(''); }
     api.get(`/lab/bills/${o.billId}/previous-results`).then((r) => setPrevious(r.data || {})).catch(() => {});
   }
   const toggle = (id) => setChecked((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -214,20 +176,41 @@ export default function ResultDesk({ stage }) {
   const missing = (s) => paramsOf(s).filter((p) => !p.isInterpretation && !hasValue(values[s.id]?.[p.id]));
   const entered = (s) => missing(s).length === 0 && paramsOf(s).length > 0;
 
-  async function run(fn) {
+  // advance: on success, open the next patient (when the step's work for this one is done).
+  async function run(fn, { advance = false } = {}) {
     setBusy(true); setError(''); setMessage('');
-    try { const msg = await fn(); setMessage(msg || 'Done'); await load(); } catch (e) { setError(e.response?.data?.message || 'Could not save'); } finally { setBusy(false); }
+    const at = orders.findIndex((o) => o.billId === billId);
+    const nextId = at >= 0 ? (orders[at + 1] || orders[at - 1] || null)?.billId ?? null : null;
+    try {
+      const out = await fn();
+      const msg = typeof out === 'object' && out ? out.message : out;
+      setMessage(msg || 'Done');
+      await load();
+      if (advance && (typeof out !== 'object' || out?.done !== false)) setGoTo(nextId ?? 'none');
+    } catch (e) { setError(e.response?.data?.message || 'Could not save'); } finally { setBusy(false); }
   }
   const saveOne = (s) => api.post(`/lab/samples/${s.id}/results`, {
     results: paramsOf(s).map((p) => ({ parameterId: p.id, value: String(values[s.id]?.[p.id] ?? '') })),
     ...(s.remarksBig ? {} : { remarks: remarks[s.id] || '' }),
   });
-  async function submit(list) {
-    const incomplete = list.filter((s) => missing(s).length);
-    if (incomplete.length) throw { response: { data: { message: `Enter every result first: ${incomplete.map((s) => testOf(s).testName).join(', ')}` } } };
+  // Save: every ticked test's results are saved; the complete ones move on to
+  // their next step. A test with a result still missing just stays saved here.
+  async function saveTests(list) {
     for (const s of list) { await saveOne(s); } // eslint-disable-line no-await-in-loop
-    const res = await Promise.all(list.map((s) => api.post(`/lab/samples/${s.id}/verify`)));
-    return res.length === 1 ? res[0].data.message : `${res.length} tests submitted`;
+    const complete = list.filter((s) => !missing(s).length);
+    const res = await Promise.all(complete.map((s) => api.post(`/lab/samples/${s.id}/verify`)));
+    const waiting = list.length - complete.length;
+    const where = res[0]?.data?.message ? ` (${res[0].data.message.replace(/^Sample verified$/, 'verified')})` : '';
+    const message = `${list.length} test${list.length === 1 ? '' : 's'} saved${complete.length ? ` · ${complete.length} sent on${where}` : ''}${waiting ? ` · ${waiting} still need results` : ''}`;
+    return { message, done: waiting === 0 };
+  }
+  // Preview: save what is typed, then open the provisional report (as it will print).
+  async function preview() {
+    setError('');
+    try {
+      if (editing) { for (const s of picked) { await saveOne(s); } } // eslint-disable-line no-await-in-loop
+      window.open(`/app/report/${order.billId}?provisional=1&ids=${picked.map((s) => s.id).join(',')}`, '_blank');
+    } catch (e) { setError(e.response?.data?.message || 'Could not save before preview'); }
   }
   async function approve(list) {
     const res = await Promise.all(list.map((s) => api.post(`/lab/samples/${s.id}/${stage === 'DOCTOR_APPROVAL' ? 'release' : 'verify'}`)));
@@ -308,8 +291,8 @@ export default function ResultDesk({ stage }) {
                 ))}
               </div>
               <button type="button" className="rd-all" disabled={busy || picked.length === 0}
-                onClick={() => run(() => (editing ? submit(picked) : approve(picked)))}>
-                ✓ {mode.allLabel} {picked.length} test{picked.length === 1 ? '' : 's'}
+                onClick={() => run(() => (editing ? saveTests(picked) : approve(picked)), { advance: true })}>
+                {editing ? '💾' : '✓'} {mode.allLabel} {picked.length} test{picked.length === 1 ? '' : 's'}
               </button>
             </>
           )}
@@ -322,7 +305,7 @@ export default function ResultDesk({ stage }) {
             {order && picked.length > 0 && (
               <span className="rd-head-tools">
                 <button type="button" className="secondary" onClick={() => setWin('history')}>🕘 Previous Results</button>
-                <button type="button" className="secondary" onClick={() => setWin('preview')}>👁 Preview</button>
+                <button type="button" className="secondary" onClick={preview} title="Opens the provisional report in a new tab">👁 Preview</button>
                 {editing && <button type="button" className="secondary" onClick={() => setWin('editor')}>Full editor</button>}
               </span>
             )}
@@ -387,13 +370,12 @@ export default function ResultDesk({ stage }) {
                           onChange={(e) => setRemarks((r) => ({ ...r, [s.id]: e.target.value }))} />}
                     {editing ? (
                       <>
-                        <button type="button" className="rd-save" disabled={busy} onClick={() => run(async () => { await saveOne(s); return `${testOf(s).testName}: results saved`; })}>💾 Save</button>
-                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => submit([s]))}>✓ Submit</button>
+                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => saveTests([s]), { advance: picked.length === 1 })}>💾 Save</button>
                       </>
                     ) : (
                       <>
                         {s.workflowSteps?.length > 0 && <button type="button" className="rd-reject" disabled={busy} onClick={() => reject(s)}>✕ Reject</button>}
-                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => approve([s]))}>✓ {stage === 'DOCTOR_APPROVAL' ? 'Approve & Release' : 'Verify'}</button>
+                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => approve([s]), { advance: picked.length === 1 })}>✓ {stage === 'DOCTOR_APPROVAL' ? 'Approve & Release' : 'Verify'}</button>
                       </>
                     )}
                   </div>
@@ -404,7 +386,6 @@ export default function ResultDesk({ stage }) {
         </section>
       </div>
       {win === 'history' && order && <HistoryWindow order={order} tests={picked} previous={previous} values={values} onClose={() => setWin(null)} />}
-      {win === 'preview' && order && <PreviewWindow order={order} tests={picked} values={values} remarks={remarks} onClose={() => setWin(null)} />}
       {win === 'editor' && order && (
         <ReviewResults group={order} onClose={() => setWin(null)}
           onSaved={(info) => { setWin(null); setMessage(info?.notice || 'Results saved'); load(); }} />

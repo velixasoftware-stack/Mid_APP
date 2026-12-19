@@ -535,6 +535,19 @@ async function revokeReports(req, res) {
 // A single consolidated report covering every RELEASED test on this bill -
 // a patient with several tests on one visit gets one combined report, and
 // tests not yet released simply aren't included until they are.
+// GET /api/report-view/bills/:billId/provisional?ids=1,2
+// The chosen tests as entered so far, in the report's layout, marked provisional.
+async function getProvisionalReport(req, res) {
+  const { clientId } = req.user;
+  const bill = await Bill.findOne({ where: { id: req.params.billId, clientId }, include: [Patient, Client, ReferralDoctor, Payor] });
+  if (!bill) return res.status(404).json({ message: 'Bill not found' });
+  const ids = String(req.query.ids || '').split(',').map(Number).filter(Boolean);
+  if (!ids.length) return res.status(400).json({ message: 'Choose the tests to preview' });
+  const report = await buildBillReport(bill, { provisionalIds: ids });
+  if (!report) return res.status(404).json({ message: 'Nothing to preview for these tests' });
+  return res.json({ ...report, provisional: true, accreditations: [] });
+}
+
 async function getBillReport(req, res) {
   const { clientId } = req.user;
   const bill = await Bill.findOne({ where: { id: req.params.billId, clientId }, include: [Patient, Client, ReferralDoctor, Payor] });
@@ -575,7 +588,11 @@ async function getPublicReportPdf(req, res) {
 }
 
 /** The released report for one bill (null when nothing is released yet). */
-async function buildBillReport(bill) {
+/**
+ * The report data for a bill: its released tests - or, with provisionalIds,
+ * those tests as entered so far (not released yet) for a provisional preview.
+ */
+async function buildBillReport(bill, { provisionalIds = null } = {}) {
   const { clientId } = bill;
   const samples = await Sample.findAll({
     where: { clientId },
@@ -585,7 +602,9 @@ async function buildBillReport(bill) {
       { model: Result, include: [ParameterMaster] },
     ],
   });
-  const releasedSamples = samples.filter((s) => s.status === 'RELEASED');
+  const releasedSamples = provisionalIds
+    ? samples.filter((s) => provisionalIds.includes(s.id) && s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED')
+    : samples.filter((s) => s.status === 'RELEASED');
   if (releasedSamples.length === 0) return null;
   // This client's own specimen per test, where it set one (else Chief Admin's sample type).
   const specimenByTestId = new Map((await ClientTestSpecimen.findAll({
@@ -1151,6 +1170,7 @@ async function grossSample(req, res) {
 }
 
 module.exports = {
+  getProvisionalReport,
   sendBackSample, accessionSample, grossSample,
   listSamples, getSample, collectSample, collectSamples, receiveSamples, enterResults, verifySample, releaseSample, revokeReport, revokeReports, getBillReport, getPublicReport, getBillTrendReport, shareReport,
   getPreviousResults, getPendingTests,

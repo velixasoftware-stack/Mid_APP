@@ -2279,3 +2279,11 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .rd-table td:nth-child(8) small { display: block; font-size: 10px; }
 .rd-table td:nth-child(8), .rd-table td:nth-child(9) { white-space: nowrap; }
 .rd-patient-text strong { font-size: 12.5px; }
+/* Provisional report (Result Entry's Preview) */
+.report-provisional-banner { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-weight: 700; font-size: 13.5px; }
+.report-provisional-title { text-align: center; font-weight: 800; letter-spacing: 0.12em; color: #c2410c; border: 1.5px dashed #fb923c; border-radius: 4px; padding: 3px 0; margin: 6px 0 8px; font-size: 13px; }
+.report-is-provisional .report-sheet, .report-is-provisional .report-print-page { position: relative; }
+.report-is-provisional .report-sheet::after, .report-is-provisional .report-print-page::after {
+  content: 'PROVISIONAL'; position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg);
+  font-size: 92px; font-weight: 900; letter-spacing: 0.08em; color: rgba(194, 65, 12, 0.07); pointer-events: none; white-space: nowrap;
+}

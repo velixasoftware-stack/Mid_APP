@@ -467,6 +467,10 @@ function usePageLetterhead(url) {
  */
 export default function LabReport({ publicToken } = {}) {
   const { billId } = useParams();
+  // ?provisional=1&ids=… - the chosen tests as entered so far (Result Entry's Preview), not released yet.
+  const query = new URLSearchParams(window.location.search);
+  const provisional = !publicToken && query.get('provisional') === '1';
+  const provisionalIds = query.get('ids') || '';
   const [report, setReport] = useState(null);
   const [trend, setTrend] = useState(null);
   const [error, setError] = useState('');
@@ -492,6 +496,12 @@ export default function LabReport({ publicToken } = {}) {
         .catch((err) => setError(err.response?.status === 404 ? 'This report link is not valid, or the report is not available any more.' : (err.response?.data?.message || 'Failed to load report')));
       return;
     }
+    if (provisional) {
+      api.get(`/report-view/bills/${billId}/provisional`, { params: { ids: provisionalIds } })
+        .then((r) => setReport(withAccreditationMarks(r.data)))
+        .catch((err) => setError(err.response?.data?.message || 'Failed to load the provisional report'));
+      return;
+    }
     api.get(`/report-view/bills/${billId}/report`)
       .then((r) => setReport(withAccreditationMarks(r.data)))
       .catch((err) => setError(err.response?.data?.message || 'Failed to load report'));
@@ -501,7 +511,7 @@ export default function LabReport({ publicToken } = {}) {
       // Only parameters the lab ticked "Trend" for come back - none ticked, no section.
       .then((r) => setTrend(r.data?.parameters?.length ? r.data : null))
       .catch(() => setTrend(null));
-  }, [billId, publicToken]);
+  }, [billId, publicToken, provisional, provisionalIds]);
 
   // QR code (printed bottom-left on every page) opening this report's public
   // link - patient details and results, no login needed.
@@ -578,7 +588,13 @@ export default function LabReport({ publicToken } = {}) {
   const { tests } = report;
   const releasedAt = tests.map((t) => t.releasedAt).filter(Boolean).sort().slice(-1)[0];
   // The letterhead's height is only known once its image loads - re-measure then so pages split correctly.
-  const header = <ReportHeader report={report} includeHeader={includeHeader} releasedAt={releasedAt} onImageLoad={measure} pageLetterhead={pageLetterhead} qr={reportLink ? qrImage : null} />;
+  const header = (
+    <>
+      <ReportHeader report={report} includeHeader={includeHeader} releasedAt={releasedAt} onImageLoad={measure} pageLetterhead={pageLetterhead} qr={reportLink ? qrImage : null} />
+      {/* On every page of a provisional preview. */}
+      {provisional && <div className="report-provisional-title">PROVISIONAL REPORT</div>}
+    </>
+  );
   // Full-page letterhead: the report prints inside its blank middle - just
   // below its header, just above its footer (a lab's own Report Branding
   // values win over the detected ones). The same space is kept with the
@@ -598,7 +614,8 @@ export default function LabReport({ publicToken } = {}) {
   );
 
   return (
-    <div>
+    <div className={provisional ? 'report-is-provisional' : undefined}>
+      {provisional && <div className="report-provisional-banner no-print">PROVISIONAL REPORT - results as entered, not yet approved or released.</div>}
       <div className="no-print report-toolbar">
         {publicToken ? (
           <strong className="public-report-title">{report.client.clientName} — Lab Report</strong>
@@ -631,10 +648,10 @@ export default function LabReport({ publicToken } = {}) {
           </span>
         )}
         <div className="report-toolbar-actions">
-          {!publicToken && <ShareButton apiPath={`/report-view/bills/${billId}/report/share`} />}
+          {!publicToken && !provisional && <ShareButton apiPath={`/report-view/bills/${billId}/report/share`} />}
           {/* The server-made PDF (the one sent on WhatsApp/email) - opened by the
               report's own random token, so it works on the patient's link too. */}
-          {report.reportToken && (
+          {report.reportToken && !provisional && (
             <a
               className="button secondary"
               href={`${api.defaults.baseURL}/public/reports/${report.reportToken}/pdf`}
