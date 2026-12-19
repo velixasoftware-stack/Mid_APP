@@ -161,15 +161,34 @@ export default function ResultDesk({ stage }) {
             {samples === null && <p className="cell-sub">Loading…</p>}
             {samples && orders.length === 0 && <p className="cell-sub">Nothing waiting at {mode.title}.</p>}
             {shown.map((o) => (
-              <button key={o.billId} type="button" className={`rd-patient${o.billId === billId ? ' active' : ''}`} onClick={() => pick(o)}>
-                <span className="rd-avatar">{(o.patient?.name || '?').charAt(0).toUpperCase()}</span>
-                <span className="rd-patient-text">
-                  <strong>{nameOf(o.patient)}</strong>
-                  <small>UMR: {o.patient?.umr} | Order: {o.billNo}</small>
-                  <small>Age / Gender: {ageGender(o.patient)}</small>
-                </span>
-                <span className="rd-tests-chip">{o.samples.length} Test{o.samples.length === 1 ? '' : 's'}</span>
-              </button>
+              <div key={o.billId} className={`rd-patient-wrap${o.billId === billId ? ' open' : ''}`}>
+                <button type="button" className={`rd-patient${o.billId === billId ? ' active' : ''}`} onClick={() => pick(o)}>
+                  <span className="rd-avatar">{(o.patient?.name || '?').charAt(0).toUpperCase()}</span>
+                  <span className="rd-patient-text">
+                    <strong>{nameOf(o.patient)}</strong>
+                    <small>UMR: {o.patient?.umr} | Order: {o.billNo}</small>
+                    <small>Age / Gender: {ageGender(o.patient)}</small>
+                  </span>
+                  <span className="rd-tests-chip">{o.samples.length} Test{o.samples.length === 1 ? '' : 's'}</span>
+                </button>
+                {/* The selected patient's tests, one below the other. */}
+                {o.billId === billId && (
+                  <div className="rd-tests">
+                    {o.samples.map((s, i) => (
+                      <div key={s.id} className={`rd-test${test?.id === s.id ? ' active' : ''}`}>
+                        <input type="checkbox" checked={checked.has(s.id)} aria-label={`Select ${testOf(s).testName}`}
+                          onChange={() => setChecked((c) => { const n = new Set(c); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} />
+                        <button type="button" onClick={() => setTestIdx(i)}>{testOf(s).testName}</button>
+                        <span className={`rd-pill ${editing && enteredPill(s) === 'Entered' ? 'done' : 'pending'}`}>{editing ? enteredPill(s) : mode.pill}</span>
+                      </div>
+                    ))}
+                    <button type="button" className="rd-all" disabled={busy || checkedList.length === 0}
+                      onClick={() => run(() => (editing ? submit(checkedList) : approve(checkedList)))}>
+                      ✓ {mode.allLabel} ({checkedList.length} Test{checkedList.length === 1 ? '' : 's'})
+                    </button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
           {orders.length > PAGE && (
@@ -179,46 +198,6 @@ export default function ResultDesk({ stage }) {
               <button type="button" className="secondary" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>›</button>
             </div>
           )}
-        </section>
-
-        {/* 2. Selected patient + tests */}
-        <section className="rd-col rd-mid">
-          <div className="card">
-            <div className="rd-head"><h3>Selected Patient</h3></div>
-            {!order ? <p className="cell-sub">Choose a patient on the left.</p> : (
-              <div className="rd-selected">
-                <div className="rd-sel-top">
-                  <span className="rd-avatar lg">{(order.patient?.name || '?').charAt(0).toUpperCase()}</span>
-                  <strong>{nameOf(order.patient)}</strong>
-                  <span className="rd-pill pending">{mode.pill}</span>
-                </div>
-                <dl>
-                  <dt>UMR</dt><dd>{order.patient?.umr}</dd>
-                  <dt>Age / Gender</dt><dd>{ageGender(order.patient)}</dd>
-                  <dt>Order No</dt><dd>{order.billNo}</dd>
-                  <dt>Mobile</dt><dd>{order.patient?.mobile || '—'}</dd>
-                  <dt>Reg. Date</dt><dd>{fmtDT(order.bill.createdAt)}</dd>
-                </dl>
-              </div>
-            )}
-          </div>
-          <div className="card rd-tests">
-            <div className="rd-head"><h3>Tests – {mode.pill} ({order ? order.samples.length : 0})</h3></div>
-            {order?.samples.map((s, i) => (
-              <div key={s.id} className={`rd-test${test?.id === s.id ? ' active' : ''}`}>
-                <input type="checkbox" checked={checked.has(s.id)} aria-label={`Select ${testOf(s).testName}`}
-                  onChange={() => setChecked((c) => { const n = new Set(c); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} />
-                <button type="button" onClick={() => setTestIdx(i)}>{testOf(s).testName}</button>
-                <span className={`rd-pill ${editing && enteredPill(s) === 'Entered' ? 'done' : 'pending'}`}>{editing ? enteredPill(s) : mode.pill}</span>
-              </div>
-            ))}
-            {order && (
-              <button type="button" className="rd-all" disabled={busy || checkedList.length === 0}
-                onClick={() => run(() => (editing ? submit(checkedList) : approve(checkedList)))}>
-                ✓ {mode.allLabel} ({checkedList.length} Test{checkedList.length === 1 ? '' : 's'})
-              </button>
-            )}
-          </div>
         </section>
 
         {/* 3. Test details & results */}
@@ -233,8 +212,17 @@ export default function ResultDesk({ stage }) {
               </div>
             )}
           </div>
-          {!test ? <p className="cell-sub">Select a patient to see their test results.</p> : (
+          {!test ? <p className="cell-sub">Select a patient on the left to see their test results.</p> : (
             <>
+              <div className="rd-patient-line">
+                <strong>{nameOf(order.patient)}</strong>
+                <span>UMR <b>{order.patient?.umr}</b></span>
+                <span><b>{ageGender(order.patient)}</b></span>
+                <span>Order <b>{order.billNo}</b></span>
+                {order.patient?.mobile && <span>Mobile <b>{order.patient.mobile}</b></span>}
+                <span>Reg. <b>{fmtDT(order.bill.createdAt)}</b></span>
+                <span className="rd-pill pending">{mode.pill}</span>
+              </div>
               <div className="rd-test-title">
                 <strong>{testOf(test).testName}</strong>
                 <span>Department: <b>{testOf(test).category || '—'}</b></span>

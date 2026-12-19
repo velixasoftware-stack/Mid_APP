@@ -2079,48 +2079,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #2dd4bf
 
 @media (max-width: 900px) { .lab-shell .sidebar { overflow-y: auto; } }
 
-/* ==== Lab shell: dark navy menu + teal, white top bar (Pathology LIMS style) ==== */
+/* ==== Lab shell: white menu (KYCAID style) + teal, white top bar ==== */
 .lab-shell { background: #f4f6f9; }
-.lab-shell .sidebar {
-  background: #0f2a44; border-right: 0; color: #c9d6e3; width: 228px; padding: 12px 10px 10px;
-}
-.lab-brand { padding: 4px 6px 12px; margin-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); border-radius: 0; }
-.lab-brand-mark { background: linear-gradient(135deg, #14b8a6, #0d9488); box-shadow: 0 4px 12px rgba(20, 184, 166, 0.35); border-radius: 10px; }
-.lab-brand-name { color: #ffffff; font-size: 14.5px; }
-.lab-brand-sub { color: #8aa0b6; font-size: 10.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.lab-search { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); }
-.lab-search:focus-within { background: rgba(255, 255, 255, 0.1); border-color: #14b8a6; box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.2); }
-.lab-search-icon { color: #8aa0b6; }
-.lab-search input { color: #fff; }
-.lab-search input::placeholder { color: #7d93ab; }
-.lab-search-kbd { color: #8aa0b6; background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.1); }
-.lab-search-clear { background: rgba(255, 255, 255, 0.12); color: #fff; }
-/* section names: small UPPERCASE grey */
-.lab-shell .nav-group-label, .lab-shell .nav-group-toggle {
-  color: #7d93ab; text-transform: uppercase; letter-spacing: 0.09em; font-size: 11px; font-weight: 600;
-}
-.lab-shell .nav-group-toggle:hover { background: rgba(255, 255, 255, 0.05); color: #a9bccf; }
-.lab-shell .nav-group-sign { background: rgba(255, 255, 255, 0.07); color: #a9bccf; }
 .lab-overview-label { margin: 6px 9px 4px !important; }
-/* items */
-.lab-shell .sidebar nav a { color: #d3dfeb; font-weight: 500; font-size: 14px; padding: 8px 10px; border-radius: 8px; position: relative; }
-.lab-shell .sidebar nav a svg { color: #9fb3c8 !important; background: transparent !important; }
-.lab-shell .sidebar nav a:hover { background: rgba(255, 255, 255, 0.06) !important; color: #ffffff !important; }
-.lab-shell .sidebar nav a:hover svg { color: #ffffff !important; }
-.lab-shell .sidebar nav a.active { background: #17395a !important; color: #ffffff !important; font-weight: 600; box-shadow: none; }
-.lab-shell .sidebar nav a.active svg { color: #5eead4 !important; }
-.lab-shell .sidebar nav a.active::before {
-  display: block; content: ''; position: absolute; left: -10px; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: #14b8a6;
-}
-.lab-match-group { color: #7d93ab; }
-.lab-nav-foot { border-top-color: rgba(255, 255, 255, 0.08); }
-.lab-user-card { border-top-color: rgba(255, 255, 255, 0.08); }
-.lab-user-text strong { color: #ffffff; }
-.lab-user-text small { color: #8aa0b6; }
-.lab-user-avatar { background: #1d4d74; }
-.lab-edge-toggle { background: #fff; color: #0f2a44; }
-.lab-shell .sidebar { scrollbar-color: rgba(255, 255, 255, 0.15) transparent; }
-.lab-shell .sidebar nav { scrollbar-color: rgba(255, 255, 255, 0.15) transparent; }
 /* white top bar across the page */
 .lab-shell .main-content > .topbar {
   background: #ffffff; margin: -18px -18px 16px; padding: 10px 18px; border-bottom: 1px solid #e6eaf0; gap: 10px;
@@ -2221,3 +2182,39 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #2dd4bf
 .rd-save { background: #fff; color: #0f2a44; border: 1px solid #cbd5e1; box-shadow: none; }
 @media (max-width: 1250px) { .rd-grid { grid-template-columns: minmax(240px, 300px) 1fr; } .rd-detail { grid-column: 1 / -1; } }
 @media (max-width: 760px) { .rd-grid { grid-template-columns: 1fr; } .rd-filters { grid-template-columns: 1fr 1fr; } }
+/* Result desk: two columns (patients + their tests | results), compact text */
+.rd-grid { grid-template-columns: minmax(250px, 300px) 1fr; }
+.rd .card { padding: 12px 14px; }
+.rd-head h3 { font-size: 14.5px; }
+.rd-filters { padding: 10px 14px !important; gap: 10px; }
+.rd-filters label span { font-size: 12px; }
+.rd-filters select, .rd-filters input { padding: 6px 8px; font-size: 13px; }
+.rd-list { max-height: calc(100vh - 300px); min-height: 200px; gap: 4px; }
+.rd-patient { padding: 7px 8px; gap: 8px; grid-template-columns: 28px 1fr auto; }
+.rd-avatar { width: 28px; height: 28px; font-size: 12.5px; }
+.rd-patient-text strong { font-size: 13px; }
+.rd-patient-text small { font-size: 11px; }
+.rd-tests-chip { font-size: 10.5px; padding: 1px 6px; }
+.rd-patient-wrap.open { border: 1px solid #99f6e4; border-radius: 10px; background: #f8fffe; }
+.rd-patient-wrap.open .rd-patient { border-color: transparent; background: #f0fdfa; }
+.rd-tests { padding: 4px 6px 8px 14px; gap: 2px; }
+.rd-test { padding: 5px 8px; grid-template-columns: 16px 1fr auto; gap: 6px; }
+.rd-test button { font-size: 12.5px; }
+.rd-pill { font-size: 10.5px; padding: 1px 6px; }
+.rd-all { font-size: 12.5px; padding: 6px 10px; }
+.rd-patient-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 10px; margin-bottom: 8px; border: 1px solid #eef1f5; border-radius: 8px; font-size: 12.5px; color: #64748b; }
+.rd-patient-line strong { font-size: 14px; color: #0f2a44; }
+.rd-patient-line b { color: #0f172a; }
+.rd-patient-line .rd-pill { margin-left: auto; }
+.rd-test-title { padding: 6px 10px; font-size: 12px; }
+.rd-test-title strong { font-size: 14px; }
+.rd-table { font-size: 13px; }
+.rd-table th { font-size: 12px; white-space: nowrap; }
+.rd-table td { padding-top: 6px; padding-bottom: 6px; }
+.rd-table td:nth-child(2) { white-space: nowrap; }
+.rd-table td input { padding: 5px 8px; max-width: 130px; }
+.rd-remarks span { font-size: 13px; }
+.rd-remarks textarea { font-size: 13px; }
+.rd-actions button { padding: 7px 12px; font-size: 13px; }
+@media (max-width: 1100px) { .rd-grid { grid-template-columns: 1fr; } .rd-list { max-height: 320px; } }
+@media (min-width: 1101px) { .rd-detail { grid-column: auto !important; } }
