@@ -238,11 +238,6 @@ export default function ResultDesk({ stage }) {
     const done = res.length === 1 ? res[0].data.message : `${res.length} tests approved`;
     return corrected ? `${corrected} corrected · ${done}` : done;
   }
-  function reject(s) {
-    const reason = window.prompt(`Reject "${testOf(s).testName}" and send it back to Result Entry - reason?`);
-    if (!reason?.trim()) return;
-    run(async () => (await api.post(`/lab/samples/${s.id}/send-back`, { reason })).data.message);
-  }
   const setValue = (sid, pid, v) => setValues((x) => ({ ...x, [sid]: { ...x[sid], [pid]: v } }));
 
   return (
@@ -405,7 +400,6 @@ export default function ResultDesk({ stage }) {
                       ? <p className="cell-sub">Table-style remarks - use the Full editor to change them.</p>
                       : <textarea rows={1} placeholder="Remarks (if any)…" value={remarks[s.id] || ''} 
                           onChange={(e) => setRemarks((r) => ({ ...r, [s.id]: e.target.value }))} />}
-                    {!editing && s.workflowSteps?.length > 0 && <button type="button" className="rd-reject" disabled={busy} onClick={() => reject(s)}>✕ Reject</button>}
                   </div>
                 </div>
               ))}
