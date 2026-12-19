@@ -2283,10 +2283,7 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .report-provisional-banner { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-weight: 700; font-size: 13.5px; }
 .report-provisional-title { text-align: center; font-weight: 800; letter-spacing: 0.12em; color: #c2410c; border: 1.5px dashed #fb923c; border-radius: 4px; padding: 3px 0; margin: 6px 0 8px; font-size: 13px; }
 .report-is-provisional .report-sheet, .report-is-provisional .report-print-page { position: relative; }
-.report-is-provisional .report-sheet::after, .report-is-provisional .report-print-page::after {
-  content: 'PROVISIONAL'; position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg);
-  font-size: 92px; font-weight: 900; letter-spacing: 0.08em; color: rgba(194, 65, 12, 0.07); pointer-events: none; white-space: nowrap;
-}
+
 .rd-table.rd-fixed { table-layout: fixed; }
 .rd-table.rd-fixed td, .rd-table.rd-fixed th { overflow: hidden; text-overflow: ellipsis; }
 .rd-table.rd-fixed td:nth-child(2) { white-space: normal; }
@@ -2313,3 +2310,14 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .rd-detail .rd-scroll { scrollbar-gutter: stable; padding-right: 0; }
 .rd-col { height: calc(100vh - 170px); }
 .rd-tests { align-content: start; }
+
+/* Result Entry's Preview: the report in a window over the page (same tab) */
+.rd-report-window { position: fixed; inset: 0; z-index: 400; background: rgba(15, 23, 42, 0.55); display: flex; justify-content: center; padding: 18px; overflow-y: auto; }
+.rd-report-window-inner { width: min(1100px, 100%); background: #f4f6f9; border-radius: 12px; padding: 14px 16px 24px; height: max-content; box-shadow: 0 20px 60px rgba(15, 23, 42, 0.35); }
+.rd-report-window-x { position: fixed; top: 14px; right: 18px; width: 36px; height: 36px; padding: 0; border-radius: 50%; font-size: 22px; line-height: 1; background: #fff; color: #0f172a; border: 1px solid #e2e8f0; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2); z-index: 401; }
+@media print {
+  body:has(.rd-report-window) .rd > :not(.rd-report-window),
+  body:has(.rd-report-window) .lab-step-tabs { display: none !important; }
+  .rd-report-window { position: static; background: none; padding: 0; overflow: visible; display: block; }
+  .rd-report-window-inner { width: auto; background: none; box-shadow: none; padding: 0; }
+}

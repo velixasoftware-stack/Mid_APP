@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../api/client';
 import ReviewResults from './ReviewResults';
+import LabReport from './LabReport';
 
 /**
  * Result Entry / Quality Review / Doctor Approval in three columns:
@@ -116,7 +117,7 @@ export default function ResultDesk({ stage }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [win, setWin] = useState(null); // 'history' | 'editor'
+  const [win, setWin] = useState(null); // 'history' | 'editor' | { preview: { billId, ids } }
   // After a save / approval the next patient in the list opens by itself.
   const [goTo, setGoTo] = useState(null);
 
@@ -209,7 +210,8 @@ export default function ResultDesk({ stage }) {
     setError('');
     try {
       if (editing) { for (const s of picked) { await saveOne(s); } } // eslint-disable-line no-await-in-loop
-      window.open(`/app/report/${order.billId}?provisional=1&ids=${picked.map((s) => s.id).join(',')}`, '_blank');
+      // Same tab: the report opens in a window over Result Entry.
+      setWin({ preview: { billId: order.billId, ids: picked.map((s) => s.id).join(',') } });
     } catch (e) { setError(e.response?.data?.message || 'Could not save before preview'); }
   }
   async function approve(list) {
@@ -306,7 +308,7 @@ export default function ResultDesk({ stage }) {
                   {editing ? '💾 Result Save' : '✓ Approve'}{picked.length > 1 ? ` (${picked.length})` : ''}
                 </button>
                 <button type="button" className="secondary" onClick={() => setWin('history')}>🕘 Previous Results</button>
-                <button type="button" className="secondary" onClick={preview} title="Opens the provisional report in a new tab">👁 Preview</button>
+                <button type="button" className="secondary" onClick={preview} title="Shows the report as it will print (provisional)">👁 Preview</button>
                 {editing && <button type="button" className="secondary" onClick={() => setWin('editor')}>Full editor</button>}
               </span>
             )}
@@ -393,6 +395,14 @@ export default function ResultDesk({ stage }) {
           )}
         </section>
       </div>
+      {win?.preview && (
+        <div className="rd-report-window" role="dialog" aria-label="Report preview">
+          <button type="button" className="rd-report-window-x no-print" onClick={() => setWin(null)} aria-label="Close preview">×</button>
+          <div className="rd-report-window-inner">
+            <LabReport embedded={{ ...win.preview, onClose: () => setWin(null) }} />
+          </div>
+        </div>
+      )}
       {win === 'history' && order && <HistoryWindow order={order} tests={picked} previous={previous} values={values} onClose={() => setWin(null)} />}
       {win === 'editor' && order && (
         <ReviewResults group={order} onClose={() => setWin(null)}

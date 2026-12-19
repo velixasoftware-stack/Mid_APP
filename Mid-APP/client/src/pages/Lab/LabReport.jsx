@@ -465,12 +465,17 @@ function usePageLetterhead(url) {
  * `publicToken` - from the QR code printed on a report (/r/<token>, no login,
  * view and print only).
  */
-export default function LabReport({ publicToken } = {}) {
-  const { billId } = useParams();
+/**
+ * embedded: { billId, ids, onClose } - shown inside Result Entry's Preview
+ * window (same tab) as a provisional report, instead of as its own page.
+ */
+export default function LabReport({ publicToken, embedded } = {}) {
+  const params = useParams();
+  const billId = embedded?.billId ?? params.billId;
   // ?provisional=1&ids=… - the chosen tests as entered so far (Result Entry's Preview), not released yet.
   const query = new URLSearchParams(window.location.search);
-  const provisional = !publicToken && query.get('provisional') === '1';
-  const provisionalIds = query.get('ids') || '';
+  const provisional = !!embedded || (!publicToken && query.get('provisional') === '1');
+  const provisionalIds = embedded ? embedded.ids : (query.get('ids') || '');
   const [report, setReport] = useState(null);
   const [trend, setTrend] = useState(null);
   const [error, setError] = useState('');
@@ -620,7 +625,9 @@ export default function LabReport({ publicToken } = {}) {
         {publicToken ? (
           <strong className="public-report-title">{report.client.clientName} — Lab Report</strong>
         ) : (
-          <Link to="/app/orders">&larr; Back to Orders</Link>
+          embedded
+            ? <button type="button" className="secondary" onClick={embedded.onClose}>&larr; Close preview</button>
+            : <Link to="/app/orders">&larr; Back to Orders</Link>
         )}
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 0, fontWeight: 'normal' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={includeHeader} onChange={(e) => setIncludeHeader(e.target.checked)} />
