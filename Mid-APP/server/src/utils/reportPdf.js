@@ -87,6 +87,13 @@ async function buildReportPdf(report) {
   const bottomMargin = fullPage ? (Number(client.letterheadBottomMm) || 25) * MM : 14 * MM;
   const usableBottom = PAGE_H - bottomMargin - 14; // keep room for the page number
 
+  // Accreditation logos (NABL etc.) the released tests were approved under -
+  // fixed on each report at release, printed at the top right of every page.
+  const accreditations = report.accreditations || [];
+  const accrImages = (await Promise.all(accreditations.map((a) => loadImage(a.logoUrl)))).filter(Boolean);
+  // With accredited tests on the report, the others are marked * (outside the scope).
+  const titleOf = (t) => (accreditations.length && !t.accreditationLogoPath ? `${t.testName} *` : t.testName);
+
   const sigCache = new Map();
   const signature = async (url) => {
     if (!sigCache.has(url)) sigCache.set(url, await loadImage(url));
@@ -103,6 +110,15 @@ async function buildReportPdf(report) {
       if (line) doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(line, SIDE, doc.y + 2, { width: PAGE_W - 2 * SIDE });
     }
     y = topMargin;
+    if (accrImages.length) {
+      let x = PAGE_W - SIDE;
+      for (const img of accrImages) {
+        x -= 62;
+        try { doc.image(img, x, y, { fit: [58, 30], align: 'right', valign: 'center' }); } catch { /* unreadable logo */ }
+        x -= 6;
+      }
+      y += 34;
+    }
     // Patient details box - two columns, as on the printed report.
     const rows = [
       ['Patient Name', `${patient?.title ? `${patient.title} ` : ''}${patient?.name || ''}`, 'Order ID', bill.billNo],
@@ -159,15 +175,15 @@ async function buildReportPdf(report) {
       const notes = (t.parameters || []).filter((p) => p.isInterpretation && hasValue(p));
       // Title + head + first row stay together.
       ensure(21 + 16 + 18);
-      testTitle(t.testName, false);
+      testTitle(titleOf(t), false);
       if (rows.length) tableHead();
       for (const p of rows) {
         const cells = [p.parameterName, String(p.value), rangeWithUnit(p), p.method || '—'];
         const h = Math.max(...cells.map((c, i) => textHeight(c, i === 1 && p.isAbnormal ? 'Helvetica-Bold' : 'Helvetica', i === 3 ? 8.5 : 9, cols[i].w - 8))) + 7;
-        if (ensure(h)) { testTitle(t.testName, true); tableHead(); }
+        if (ensure(h)) { testTitle(titleOf(t), true); tableHead(); }
         cells.forEach((c, i) => {
           const abnormal = i === 1 && p.isAbnormal;
-          doc.fillColor(abnormal ? '#b91c1c' : (i === 3 ? '#475569' : DARK)).font(abnormal ? 'Helvetica-Bold' : 'Helvetica').fontSize(i === 3 ? 8.5 : 9)
+          doc.fillColor(abnormal ? '#a21caf' : (i === 3 ? '#475569' : DARK)).font(abnormal ? 'Helvetica-Bold' : 'Helvetica').fontSize(i === 3 ? 8.5 : 9)
             .text(c, cols[i].x + 5, y + 3.5, { width: cols[i].w - 8 });
         });
         y += h;
@@ -175,7 +191,7 @@ async function buildReportPdf(report) {
       }
       const block = (label, body, color = DARK) => {
         const h = textHeight(body, 'Helvetica', 9, tw) + 16;
-        if (ensure(h)) testTitle(t.testName, true);
+        if (ensure(h)) testTitle(titleOf(t), true);
         doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text(label, SIDE, y + 4, { width: tw });
         doc.fillColor(color).font('Helvetica').fontSize(9).text(String(body), SIDE, doc.y + 1, { width: tw });
         y = doc.y + 4;
@@ -204,7 +220,13 @@ async function buildReportPdf(report) {
       y = doc.y + 6;
     }
   }
-  const disclaimer = 'This is a system-generated report. Values in red are outside the normal reference range. Please correlate clinically.';
+  if (accreditations.length && tests.some((t) => !t.accreditationLogoPath)) {
+    ensure(16);
+    const names = [...new Set(accreditations.map((a) => a.name))].join(' / ');
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(`* Test not under the scope of ${names} accreditation.`, SIDE, y + 6, { width: tw });
+    y = doc.y + 2;
+  }
+  const disclaimer = 'This is a system-generated report. Highlighted values are outside the normal reference range. Please correlate clinically.';
   ensure(24);
   doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(disclaimer, SIDE, y + 8, { width: tw });
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
+import AccreditationLogos from './AccreditationLogos';
 import { analyzeLetterhead, DEFAULT_LETTERHEAD_TOP_MM, DEFAULT_LETTERHEAD_BOTTOM_MM } from '../../utils/letterhead';
 
 export default function ReportBranding() {
@@ -200,6 +201,8 @@ export default function ReportBranding() {
         )}
       </div>
     </div>
+
+    <AccreditationLogos />
 
     <div className="card">
       <h3>Doctor Signature</h3>

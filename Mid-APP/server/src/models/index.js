@@ -291,6 +291,26 @@ const ClientUserLocation = sequelize.define('ClientUserLocation', {
   locationId: { type: DataTypes.INTEGER, primaryKey: true },
 }, { tableName: 'client_user_location', timestamps: false });
 
+// A lab's accreditation logos (NABL, CAP ...), shown on reports of accredited
+// tests while active and inside the valid dates. Never deleted - switched off.
+const AccreditationLogo = sequelize.define('AccreditationLogo', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  name: { type: DataTypes.STRING, allowNull: false },
+  imagePath: { type: DataTypes.STRING, allowNull: false },
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  validFrom: { type: DataTypes.DATEONLY }, // null = no start limit
+  validTo: { type: DataTypes.DATEONLY }, // null = no end limit
+  ...AUDIT_FIELDS,
+}, { tableName: 'accreditation_logo' });
+
+// A lab's test that is accredited (e.g. NABL), with the logo it carries.
+const ClientTestAccreditation = sequelize.define('ClientTestAccreditation', {
+  clientId: { type: DataTypes.INTEGER, primaryKey: true },
+  testId: { type: DataTypes.INTEGER, primaryKey: true },
+  logoId: { type: DataTypes.INTEGER, allowNull: false },
+}, { tableName: 'client_test_accreditation', timestamps: false });
+
 // Which location processes a test (multi-location labs). No row = the test
 // is processed where its sample is collected.
 const ClientTestProcessingLocation = sequelize.define('ClientTestProcessingLocation', {
@@ -963,6 +983,10 @@ const Report = sequelize.define('Report', {
   // historical record of the earlier revoke even after that happens.
   revokedAt: { type: DataTypes.DATE },
   revokedReason: { type: DataTypes.STRING },
+  // Accreditation logo (e.g. NABL) printed for this test, fixed when the report
+  // is released: later changes to the logo or the test don't alter it.
+  accreditationLogoName: { type: DataTypes.STRING },
+  accreditationLogoPath: { type: DataTypes.STRING },
   // Who verified / released / revoked (audit trail, alongside the *At times).
   verifiedBy: { type: DataTypes.STRING },
   releasedBy: { type: DataTypes.STRING },
@@ -1248,6 +1272,8 @@ module.exports = {
   ClientLocation,
   ClientUserLocation,
   ClientTestProcessingLocation,
+  AccreditationLogo,
+  ClientTestAccreditation,
   ClientLocationTestPrice,
   TestGroup,
   StoredFile,

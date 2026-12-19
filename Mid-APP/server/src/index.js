@@ -91,6 +91,9 @@ async function start() {
   await sequelize.query([
     'ALTER TABLE parameter_master ADD COLUMN IF NOT EXISTS method VARCHAR(255)',
     'ALTER TABLE bill ADD COLUMN IF NOT EXISTS payments JSONB', // split payment at billing
+    // Accreditation logo fixed on each report at release (NABL etc.).
+    'ALTER TABLE report ADD COLUMN IF NOT EXISTS "accreditationLogoName" VARCHAR(255)',
+    'ALTER TABLE report ADD COLUMN IF NOT EXISTS "accreditationLogoPath" VARCHAR(255)',
     // Test-wise processing location (multi-location labs); older samples are processed where collected.
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "processingLocationId" INTEGER REFERENCES client_location(id) ON DELETE SET NULL',
     'UPDATE sample SET "processingLocationId" = "locationId" WHERE "processingLocationId" IS NULL AND "locationId" IS NOT NULL',

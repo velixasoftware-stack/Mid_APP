@@ -30,6 +30,9 @@ function addTestMasterRoutes(router) {
   router.post('/tests/upload/preview', uploadSheet, testCtrl.previewUpload);
   router.post('/tests/upload/commit', uploadSheet, testCtrl.commitUpload);
   router.put('/tests/:id', testCtrl.updateTest);
+  // NABL / accreditation per test (a lab's own Test Master only).
+  router.get('/accreditation-logos', testCtrl.listLabAccreditationLogos);
+  router.put('/tests/:id/accreditation', testCtrl.setTestAccreditation);
   router.get('/tests/:id/usage', testCtrl.testUsage);
   router.delete('/tests/:id', testCtrl.deleteTest);
   router.post('/tests/:testId/parameters', testCtrl.addParameter);

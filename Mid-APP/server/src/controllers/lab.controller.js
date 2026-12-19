@@ -10,6 +10,7 @@ const { resolveNormalRange, printedRangeText } = require('../utils/normalRange')
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
 const { queueReportReadyIfComplete } = require('../utils/clientNotify');
 const { buildReportPdf } = require('../utils/reportPdf');
+const { accreditationAtRelease } = require('../utils/accreditation');
 const { sortParameters, sortResultsByParameter } = require('../utils/parameterOrder');
 const { getCurrentActor } = require('../utils/auditContext');
 const { fastingPostLunchConflict } = require('../utils/testType');
@@ -364,7 +365,11 @@ async function releaseSample(req, res) {
   }
 
   await sample.update({ status: 'RELEASED' });
-  await sample.Report.update({ status: 'RELEASED', releasedAt: new Date(), releasedByUserId: req.user.id, releasedBy: getCurrentActor() });
+  // The accreditation logo (NABL etc.) valid today is fixed on this report now.
+  const accreditation = await accreditationAtRelease(clientId, sample.BillItem?.testId);
+  await sample.Report.update({
+    status: 'RELEASED', releasedAt: new Date(), releasedByUserId: req.user.id, releasedBy: getCurrentActor(), ...accreditation,
+  });
   // "Report ready" WhatsApp/SMS/email once every test on the bill is released.
   if (sample.BillItem?.billId) queueReportReadyIfComplete(sample.BillItem.billId).catch(() => {});
   return res.json({ message: 'Report released' });
@@ -520,6 +525,9 @@ async function buildBillReport(bill) {
     barcode: s.barcode,
     collectedAt: s.collectedAt,
     releasedAt: s.Report.releasedAt,
+    // Fixed at release: the accreditation logo this test was approved under (or none).
+    accreditationLogoName: s.Report.accreditationLogoName || null,
+    accreditationLogoPath: s.Report.accreditationLogoPath || null,
     remarks: s.remarks || null,
     remarksBig: s.remarksBig,
     // Signature of whoever released this test - used when the report is printed test-wise (one test per page).
@@ -574,6 +582,10 @@ async function buildBillReport(bill) {
     },
     // Same tests, flat in group order - kept for anything reading the old shape.
     tests: groups.flatMap((g) => g.tests),
+    // The accreditation logos the released tests were approved under (one each).
+    accreditations: [...new Map(groups.flatMap((g) => g.tests)
+      .filter((t) => t.accreditationLogoPath)
+      .map((t) => [t.accreditationLogoPath, { name: t.accreditationLogoName, logoUrl: t.accreditationLogoPath }])).values()],
   };
 }
 

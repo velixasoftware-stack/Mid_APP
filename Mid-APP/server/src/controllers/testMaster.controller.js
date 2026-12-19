@@ -3,7 +3,9 @@ const XLSX = require('xlsx');
 const {
   sequelize, TestGroup, TestMaster, ParameterMaster, ParameterNormalRange, BillItem, Result,
   ClientTestPrice, ClientTestShortName, ClientTestSpecimen, PayorTestPrice, ClientParameterTrend, ClientHiddenParameter, ClientParameterLabel,
+  AccreditationLogo, ClientTestAccreditation,
 } = require('../models');
+const { istToday, logoValidOn } = require('../utils/accreditation');
 const { hiddenKey, hiddenParameterKeys } = require('../utils/hiddenParameters');
 const { sortParameters } = require('../utils/parameterOrder');
 const { normalizeTestType } = require('../utils/testType');
@@ -277,6 +279,10 @@ async function listTests(req, res) {
     : null;
   // Universal parameters this client removed from a test for itself only.
   const hidden = await hiddenParameterKeys(clientId);
+  // A lab's accredited tests (NABL etc.) and the logo each carries.
+  const accreditedLogoByTestId = clientId
+    ? new Map((await ClientTestAccreditation.findAll({ where: { clientId } })).map((r) => [r.testId, r.logoId]))
+    : null;
 
   const result = tests.map((t) => {
     const json = t.toJSON();
@@ -299,6 +305,7 @@ async function listTests(req, res) {
       json.activeForClient = row ? isBillableForClient(row, t) : t.active !== false;
     }
     if (specimenByTestId) json.clientSampleType = specimenByTestId.get(t.id) || null;
+    if (accreditedLogoByTestId) json.accreditationLogoId = accreditedLogoByTestId.get(t.id) || null;
     delete json.AssignedParameters;
     return json;
   });
@@ -1386,7 +1393,45 @@ async function copyFromCentral(req, res) {
   return res.json({ ...result, message: `${result.copied.length} test(s) copied${result.skipped.length ? `, ${result.skipped.length} already in the lab` : ''}` });
 }
 
+// GET <masters>/accreditation-logos - this lab's logos for the Test Master's NABL option.
+async function listLabAccreditationLogos(req, res) {
+  const clientId = requesterClientId(req);
+  if (!clientId) return res.json([]);
+  const today = istToday();
+  const logos = await AccreditationLogo.findAll({ where: { clientId }, order: [['active', 'DESC'], ['name', 'ASC']] });
+  return res.json(logos.map((l) => ({
+    id: l.id, name: l.name, logoUrl: l.imagePath, active: l.active,
+    validFrom: l.validFrom || null, validTo: l.validTo || null, validToday: logoValidOn(l, today),
+  })));
+}
+
+// PUT <masters>/tests/:id/accreditation  { accredited: boolean, logoId? }
+// Marks a lab's test as accredited (e.g. NABL) with one of its logos. Reports
+// already approved keep the logo they were approved with.
+async function setTestAccreditation(req, res) {
+  const clientId = requesterClientId(req);
+  if (!clientId) return res.status(400).json({ message: 'Accreditation is set per lab - open a lab\'s Test Master' });
+  const test = await findOwnTest(req, req.params.id, { attributes: ['id'] });
+  if (!test) return res.status(404).json({ message: 'Test not found' });
+  if (!req.body.accredited) {
+    await ClientTestAccreditation.destroy({ where: { clientId, testId: test.id } });
+    return res.json({ testId: test.id, accreditationLogoId: null });
+  }
+  const active = await AccreditationLogo.findAll({ where: { clientId, active: true }, order: [['name', 'ASC']] });
+  if (!active.length) return res.status(400).json({ message: 'Upload an accreditation logo first in Report & Branding' });
+  let logoId = Number(req.body.logoId) || null;
+  if (!logoId) {
+    if (active.length > 1) return res.status(400).json({ message: 'Choose which logo this test carries' });
+    logoId = active[0].id;
+  }
+  if (!active.some((l) => l.id === logoId)) return res.status(400).json({ message: 'Choose an active logo' });
+  await ClientTestAccreditation.destroy({ where: { clientId, testId: test.id } });
+  await ClientTestAccreditation.create({ clientId, testId: test.id, logoId });
+  return res.json({ testId: test.id, accreditationLogoId: logoId });
+}
+
 module.exports = {
+  listLabAccreditationLogos, setTestAccreditation,
   listCentralTests, copyFromCentral, copyCentralTests,
   createTest, listTests, updateTest, setClientSpecimen, testUsage, deleteTest, bulkTestAction, addParameter, assignParameter, addNormalRange, deleteNormalRange, updateNormalRange, reorderParameters, setParameterSequence, removeParameter, restoreHiddenParameter, updateParameterDetails,
   downloadTemplate, previewUpload, commitUpload, listTestGroups, createTestGroup, setParameterTrend, setNormalRangeText, resetParameterRanges,

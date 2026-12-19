@@ -102,6 +102,27 @@ export default function Masters({ base = '/masters', central = false }) {
   useEffect(() => { load(); loadGroups(); }, []);
 
   const selectedTest = tests.find((t) => t.id === selectedTestId);
+  // NABL / accreditation logos (a lab's Test Master only).
+  const [accrLogos, setAccrLogos] = useState([]);
+  const [accrBusy, setAccrBusy] = useState(false);
+  useEffect(() => {
+    if (central) return;
+    api.get(`${base}/accreditation-logos`).then((r) => setAccrLogos(r.data)).catch(() => setAccrLogos([]));
+  }, [base, central]);
+  const activeLogos = accrLogos.filter((l) => l.active);
+  const logoName = (id) => accrLogos.find((l) => l.id === id)?.name || 'NABL';
+  async function setAccreditation(test, accredited, logoId) {
+    setAccrBusy(true);
+    setError('');
+    try {
+      const { data } = await api.put(`${base}/tests/${test.id}/accreditation`, { accredited, logoId: logoId || undefined });
+      setTests((list) => list.map((t) => (t.id === test.id ? { ...t, accreditationLogoId: data.accreditationLogoId } : t)));
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not save the NABL setting');
+    } finally {
+      setAccrBusy(false);
+    }
+  }
 
   const categories = useMemo(() => {
     const set = new Set(tests.map((t) => t.category).filter(Boolean));
@@ -495,6 +516,7 @@ This cannot be undone.`)) return;
                 <strong>
                   {t.testName}
                   {t.active === false && <span className="badge EXPIRED" style={{ marginLeft: 6 }}>Inactive</span>}
+                  {t.accreditationLogoId && <span className="nabl-pill">{logoName(t.accreditationLogoId)}</span>}
                 </strong>
                 <span className="meta"><span className="test-code">{t.testCode}</span> · {t.category || 'Uncategorized'} · {(t.ParameterMasters || []).length} param(s)</span>
               </button>
@@ -531,6 +553,33 @@ This cannot be undone.`)) return;
                   <button type="button" onClick={openAddParameter}>+ Add Parameter</button>
                 </div>
               </div>
+              {!central && (
+                <div className="nabl-bar">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontWeight: 600 }}>
+                    <input type="checkbox" style={{ width: 'auto' }} disabled={accrBusy || (!selectedTest.accreditationLogoId && activeLogos.length === 0)}
+                      checked={!!selectedTest.accreditationLogoId}
+                      onChange={(e) => setAccreditation(selectedTest, e.target.checked, activeLogos.length === 1 ? activeLogos[0].id : (activeLogos[0]?.id))} />
+                    NABL accredited test
+                  </label>
+                  {selectedTest.accreditationLogoId && accrLogos.length > 1 && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+                      <span className="cell-sub">Logo</span>
+                      <select value={selectedTest.accreditationLogoId} disabled={accrBusy} style={{ width: 'auto' }}
+                        onChange={(e) => setAccreditation(selectedTest, true, Number(e.target.value))}>
+                        {accrLogos.filter((l) => l.active || l.id === selectedTest.accreditationLogoId).map((l) => (
+                          <option key={l.id} value={l.id}>{l.name}{l.active ? '' : ' (inactive)'}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {selectedTest.accreditationLogoId && accrLogos.length === 1 && (
+                    <span className="cell-sub">Prints the {logoName(selectedTest.accreditationLogoId)} logo on its reports.</span>
+                  )}
+                  {activeLogos.length === 0 && !selectedTest.accreditationLogoId && (
+                    <span className="cell-sub">Upload an accreditation logo in Report &amp; Branding first.</span>
+                  )}
+                </div>
+              )}
               <table>
                 <thead><tr><th>Seq</th><th>Code</th><th>Parameter</th><th>Unit</th><th>Range Matrix</th><th></th></tr></thead>
                 <tbody>

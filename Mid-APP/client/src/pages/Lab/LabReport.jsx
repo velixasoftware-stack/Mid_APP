@@ -58,6 +58,11 @@ function ReportHeader({ report, includeHeader, releasedAt, onImageLoad, pageLett
       {/* The report's QR code sits at the right of the patient details box (on
           every page) - scanning it opens this report online. qr = '' while the
           image is being made: an empty box of the same size keeps the layout. */}
+      {report.accreditations?.length > 0 && (
+        <div className="report-accreditations">
+          {report.accreditations.map((a) => <img key={a.logoUrl} src={a.logoUrl} alt={`${a.name} accredited`} title={a.name} onLoad={onImageLoad} />)}
+        </div>
+      )}
       <div className={`lab-report-info-box${qr != null ? ' has-qr' : ''}`}>
       <div className="lab-report-info">
         <div><span>Patient Name</span><strong>{patientLabel(patient)}</strong></div>
@@ -133,7 +138,21 @@ function SignatureBlock({ doctor }) {
  * layout 'test' (test-wise): every test starts on its own page instead, under
  * its service group's name, with its own signature (whoever released it).
  */
-function buildUnits({ groups, trend, includeTrend, layout = 'department' }) {
+/**
+ * Accreditation (NABL etc.), fixed on each test at release: with accredited
+ * tests on the report, the other tests' titles get a * and a note explains it.
+ */
+function withAccreditationMarks(data) {
+  const accr = data?.accreditations || [];
+  if (!data || !accr.length) return data;
+  const mark = (t) => ({ ...t, displayTitle: t.accreditationLogoPath ? t.testName : `${t.testName} *` });
+  const groups = (data.groups || []).map((g) => ({ ...g, tests: g.tests.map(mark) }));
+  const anyMarked = groups.some((g) => g.tests.some((t) => !t.accreditationLogoPath));
+  const names = [...new Set(accr.map((a) => a.name))].join(' / ');
+  return { ...data, groups, tests: groups.flatMap((g) => g.tests), accreditationNote: anyMarked ? `* Test not under the scope of ${names} accreditation.` : null };
+}
+
+function buildUnits({ groups, trend, includeTrend, layout = 'department', accreditationNote = null }) {
   const units = [];
   const trendRows = includeTrend && trend ? trend.parameters : [];
   const trendByBarcode = new Map();
@@ -172,7 +191,7 @@ function buildUnits({ groups, trend, includeTrend, layout = 'department' }) {
     // Tag the section's pieces, so a page its tests carry over onto repeats the group name at its top.
     units.slice(start).forEach((u) => { u.headKey = headKey; u.groupName = sec.name || null; });
   });
-  addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0 });
+  addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0, accreditationNote });
   return units;
 }
 
@@ -204,7 +223,7 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
   // Parameters left empty at result entry are optional and not printed.
   const numericParams = t.parameters.filter((p) => !p.isInterpretation && hasValue(p));
   const interpretationParams = t.parameters.filter((p) => p.isInterpretation && hasValue(p));
-  units.push({ key: `t${testIdx}`, kind: 'title', testIdx, title: t.testName });
+  units.push({ key: `t${testIdx}`, kind: 'title', testIdx, title: t.displayTitle || t.testName });
   numericParams.forEach((p) => units.push({
     key: `t${testIdx}-r-${p.parameterName}`, kind: 'row', testIdx,
     node: (
@@ -263,7 +282,7 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
 
 // After every group: any trend row not matched to a test on the report (e.g.
 // from an older server without barcodes), then the disclaimer.
-function addTrailingUnits(units, { unplacedTrend, hasTrend }) {
+function addTrailingUnits(units, { unplacedTrend, hasTrend, accreditationNote }) {
   if (unplacedTrend.length > 0) {
     units.push({
       key: 'trend-head', kind: 'block', testIdx: null, keepWithNext: true,
@@ -279,7 +298,8 @@ function addTrailingUnits(units, { unplacedTrend, hasTrend }) {
     key: 'disclaimer', kind: 'block', testIdx: null, keepWithPrevious: true,
     node: (
       <p style={{ paddingTop: 18, margin: 0, fontSize: 12, color: '#64748b' }}>
-        This is a system-generated report. Values in <span style={{ color: '#a21caf', fontWeight: 700 }}>red</span> are
+        {accreditationNote && <span style={{ display: 'block', marginBottom: 4 }}>{accreditationNote}</span>}
+        This is a system-generated report. <span style={{ color: '#a21caf', fontWeight: 700 }}>Highlighted</span> values are
         outside the normal reference range. Please correlate clinically.
         {hasTrend && ' AI Trend compares against this patient\'s own past results for the same parameter - it is not a clinical diagnosis.'}
       </p>
@@ -449,12 +469,12 @@ export default function LabReport({ publicToken } = {}) {
   useEffect(() => {
     if (publicToken) {
       api.get(`/public/reports/${publicToken}`)
-        .then((r) => setReport(r.data))
+        .then((r) => setReport(withAccreditationMarks(r.data)))
         .catch((err) => setError(err.response?.status === 404 ? 'This report link is not valid, or the report is not available any more.' : (err.response?.data?.message || 'Failed to load report')));
       return;
     }
     api.get(`/report-view/bills/${billId}/report`)
-      .then((r) => setReport(r.data))
+      .then((r) => setReport(withAccreditationMarks(r.data)))
       .catch((err) => setError(err.response?.data?.message || 'Failed to load report'));
     // The AI trend report is a bonus add-on - if it fails for any reason, the
     // main report above still renders fine without it.
@@ -482,6 +502,7 @@ export default function LabReport({ publicToken } = {}) {
     trend,
     includeTrend,
     layout,
+    accreditationNote: report.accreditationNote,
   }) : []), [report, trend, includeTrend, layout]);
 
   // Measures every unit at the printed page's exact width (in a hidden copy)

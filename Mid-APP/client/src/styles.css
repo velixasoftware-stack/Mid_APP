@@ -1964,3 +1964,19 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #818cf8
 .fd-split-ok { color: #115e59; font-weight: 700; }
 .fd-split-warn { color: #c2410c; font-weight: 700; }
 @media (max-width: 600px) { .fd-split-row { grid-template-columns: 1fr 1fr 34px; } .fd-split-row > :nth-child(3) { grid-column: 1 / 3; } }
+/* Accreditation logos (NABL etc.) on the report, top right of every page */
+.report-accreditations { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 6px; }
+.report-accreditations img { height: 42px; max-width: 90px; object-fit: contain; }
+/* Report & Branding: accreditation logos */
+.accr-list { display: grid; gap: 10px; }
+.accr-row { display: grid; grid-template-columns: 74px 1fr auto; gap: 12px; align-items: center; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; }
+.accr-row.off { opacity: 0.6; }
+.accr-row img { width: 74px; height: 50px; object-fit: contain; background: #fff; border: 1px solid #eef0f4; border-radius: 6px; }
+.accr-meta { font-size: 12.5px; color: #64748b; margin-top: 2px; }
+.accr-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; margin-left: 6px; }
+.accr-badge.on { background: #ccfbf1; color: #115e59; }
+.accr-badge.off { background: #f1f5f9; color: #64748b; }
+.accr-badge.wait { background: #ffedd5; color: #9a3412; }
+.accr-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; align-items: end; }
+.nabl-pill { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; padding: 1px 7px; border-radius: 999px; background: #ede9fe; color: #5b21b6; margin-left: 6px; vertical-align: middle; }
+.nabl-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 10px; border: 1px solid #e0e7ff; background: #f5f3ff; border-radius: 10px; }
