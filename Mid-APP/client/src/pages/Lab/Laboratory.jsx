@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import StageWorklist from './StageWorklist';
+import BarcodeReceive from './BarcodeReceive';
 import api from '../../api/client';
 import { getLabelConfig, printLabels } from '../../utils/labelPrint';
 import { Icon } from '../../components/Icons';
@@ -134,7 +137,65 @@ function matchesSearch(sample, q) {
   return haystack.includes(q.toLowerCase());
 }
 
+// Laboratory's tabs: All Tests, then each workflow step in order. A step tab
+// shows when a test-group workflow uses the step and the user's role has its
+// screen (Admin sees every tab).
+const STEP_TABS = [
+  { key: 'COLLECTION', label: 'Sample Collection', screen: 'wf-collection', alsoLab: true },
+  { key: 'ACCESSION', label: 'Accession', screen: 'wf-accession' },
+  { key: 'BARCODE_RECEIVE', label: 'Barcode Receive', screen: 'barcode-receive', alsoLab: true },
+  { key: 'GROSSING', label: 'Grossing', screen: 'wf-grossing' },
+  { key: 'RESULT_ENTRY', label: 'Result Entry', screen: 'wf-result-entry', alsoLab: true },
+  { key: 'QUALITY_REVIEW', label: 'Quality Review', screen: 'wf-quality-review' },
+  { key: 'DOCTOR_APPROVAL', label: 'Doctor Approval', screen: 'wf-doctor-approval' },
+];
+
 export default function Laboratory() {
+  const { auth } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const [info, setInfo] = useState(null); // { needReceive, stepsInUse }
+  useEffect(() => {
+    api.get('/billing-settings')
+      .then((r) => setInfo({ needReceive: !!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive), stepsInUse: r.data.workflowStepsInUse || [] }))
+      .catch(() => setInfo({ needReceive: false, stepsInUse: [] }));
+  }, []);
+  if (!info) return <div className="card">Loading…</div>;
+
+  const isAdmin = !!auth?.user?.isAdmin;
+  const mine = new Set(auth?.user?.screens || []);
+  const can = (key) => isAdmin || mine.has(key);
+  const tabs = [];
+  if (can('lab')) tabs.push({ key: 'ALL', label: 'All Tests' });
+  for (const t of STEP_TABS) {
+    const used = info.stepsInUse.includes(t.key) || (t.key === 'BARCODE_RECEIVE' && info.needReceive);
+    if (used && (can(t.screen) || (t.alsoLab && can('lab')))) tabs.push(t);
+  }
+  const asked = params.get('step');
+  const current = tabs.find((t) => t.key === asked) || tabs[0];
+  if (!current) return <div className="card">You do not have access to any Laboratory tab. Ask your lab Admin.</div>;
+
+  return (
+    <div>
+      {tabs.length > 1 && (
+        <div className="lab-step-tabs" role="tablist">
+          {tabs.map((t) => (
+            <button key={t.key} type="button" role="tab" aria-selected={t.key === current.key}
+              className={`lab-step-tab${t.key === current.key ? ' active' : ''}`}
+              onClick={() => setParams(t.key === 'ALL' ? {} : { step: t.key })}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {current.key === 'ALL' && <LabAllTests />}
+      {current.key === 'BARCODE_RECEIVE' && <BarcodeReceive />}
+      {current.key !== 'ALL' && current.key !== 'BARCODE_RECEIVE' && <StageWorklist key={current.key} stage={current.key} />}
+    </div>
+  );
+}
+
+/** The All Tests tab: every order's tests with their next action (the original Laboratory screen). */
+function LabAllTests() {
   const navigate = useNavigate();
   const [samples, setSamples] = useState([]);
   // Read fresh (not from login), so switching the step on/off applies without signing out.
@@ -327,7 +388,7 @@ export default function Laboratory() {
     } else if (kind === 'report') {
       navigate(`/app/report/${group.billId}`);
     } else if (kind.startsWith('goto:')) {
-      navigate(`/app/wf/${STAGE_PATH[kind.slice(5)]}`);
+      navigate(`/app/lab?step=${kind.slice(5)}`);
     } else {
       openReview(billGroupsById.get(group.billId) || group);
     }

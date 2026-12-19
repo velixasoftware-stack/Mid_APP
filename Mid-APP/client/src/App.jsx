@@ -30,7 +30,7 @@ import Locations from './pages/Admin/Locations';
 import ProcessingLocations from './pages/Admin/ProcessingLocations';
 import { ChiefTestMaster, ChiefPatientTitles, ChiefTestRemoval, ChiefWorkflow } from './pages/ChiefAdmin/MasterScope';
 import WorkflowConfig from './pages/Admin/WorkflowConfig';
-import StageWorklist from './pages/Lab/StageWorklist';
+
 import TestMaster from './pages/Admin/TestMaster';
 import PatientTitles from './pages/Admin/PatientTitles';
 import TestRemoval from './pages/Admin/TestRemoval';
@@ -102,15 +102,13 @@ export default function App() {
         <Route path="orders" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><Orders /></ProtectedRoute>} />
         <Route path="orders/:billId/edit" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><EditOrder /></ProtectedRoute>} />
         <Route path="billing/print/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><BillPrint /></ProtectedRoute>} />
-        <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab']}><Laboratory /></ProtectedRoute>} />
+        <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval']}><Laboratory /></ProtectedRoute>} />
         <Route path="barcode-receive" element={<ProtectedRoute type="CLIENT_USER" screens={['barcode-receive','lab']}><BarcodeReceive /></ProtectedRoute>} />
         {/* Test-group workflow step screens */}
-        <Route path="wf/collection" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-collection','lab']}><StageWorklist stage="COLLECTION" /></ProtectedRoute>} />
-        <Route path="wf/accession" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-accession']}><StageWorklist stage="ACCESSION" /></ProtectedRoute>} />
-        <Route path="wf/grossing" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-grossing']}><StageWorklist stage="GROSSING" /></ProtectedRoute>} />
-        <Route path="wf/result-entry" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-result-entry','lab']}><StageWorklist stage="RESULT_ENTRY" /></ProtectedRoute>} />
-        <Route path="wf/quality-review" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-quality-review']}><StageWorklist stage="QUALITY_REVIEW" /></ProtectedRoute>} />
-        <Route path="wf/doctor-approval" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-doctor-approval']}><StageWorklist stage="DOCTOR_APPROVAL" /></ProtectedRoute>} />
+        {/* Workflow steps are tabs inside Laboratory; old step links open that tab. */}
+        {[['collection', 'COLLECTION'], ['accession', 'ACCESSION'], ['grossing', 'GROSSING'], ['result-entry', 'RESULT_ENTRY'], ['quality-review', 'QUALITY_REVIEW'], ['doctor-approval', 'DOCTOR_APPROVAL']].map(([path, step]) => (
+          <Route key={path} path={`wf/${path}`} element={<Navigate to={`/app/lab?step=${step}`} replace />} />
+        ))}
         <Route path="workflow-config" element={<ProtectedRoute type="CLIENT_USER" adminOnly><WorkflowConfig /></ProtectedRoute>} />
         <Route path="pending-tests" element={<ProtectedRoute type="CLIENT_USER" screens={['pending-tests']}><PendingTests /></ProtectedRoute>} />
         <Route path="report/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['lab','billing','orders','reports','pending-tests']}><LabReport /></ProtectedRoute>} />

@@ -2017,3 +2017,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #818cf8
 /* Accession / grossing on the report */
 .report-wf-line { margin: 4px 0 0; font-size: 12.5px; color: #334155; }
 .report-wf-gross { margin: 6px 0 0; font-size: 12.5px; white-space: pre-wrap; }
+
+/* Laboratory: a tab per workflow step (shown by role permission) */
+.lab-step-tabs { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 12px; padding: 4px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; }
+.lab-step-tab { background: transparent; color: #475569; border: 0; box-shadow: none; padding: 8px 14px; border-radius: 9px; font-weight: 600; font-size: 13.5px; }
+.lab-step-tab:hover { background: #f1f5f9; color: #1e1b4b; }
+.lab-step-tab.active { background: linear-gradient(90deg, #4f46e5, #6366f1); color: #fff; box-shadow: 0 4px 10px rgba(79, 70, 229, 0.3); }

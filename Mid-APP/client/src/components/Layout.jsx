@@ -12,15 +12,17 @@ import api from '../api/client';
 export const SCREEN_CATALOG = [
   { key: 'billing', to: '/app/billing', label: 'Patient & Billing', icon: 'billing', group: 'Front Office' },
   { key: 'orders', to: '/app/orders', label: 'Orders', icon: 'orders', group: 'Front Office' },
-  { key: 'lab', to: '/app/lab', label: 'Laboratory', icon: 'lab', group: 'Laboratory' },
-  { key: 'barcode-receive', to: '/app/barcode-receive', label: 'Barcode Received', icon: 'lab', group: 'Laboratory' },
+  // Laboratory holds the workflow step tabs too, so any of their screens opens it.
+  { key: 'lab', to: '/app/lab', label: 'Laboratory', icon: 'lab', group: 'Laboratory', anyOf: ['lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'] },
+  // A tab inside Laboratory (and its own page at /app/barcode-receive), not a menu item.
+  { key: 'barcode-receive', to: '/app/barcode-receive', label: 'Barcode Received', icon: 'lab', group: 'Laboratory', nav: false },
   // Test-group workflow step screens - shown when a workflow uses the step (see Workflow Configuration).
-  { key: 'wf-collection', to: '/app/wf/collection', label: 'Sample Collection', icon: 'lab', group: 'Workflow', step: 'COLLECTION' },
-  { key: 'wf-accession', to: '/app/wf/accession', label: 'Accession', icon: 'invoice', group: 'Workflow', step: 'ACCESSION' },
-  { key: 'wf-grossing', to: '/app/wf/grossing', label: 'Grossing', icon: 'edit', group: 'Workflow', step: 'GROSSING' },
-  { key: 'wf-result-entry', to: '/app/wf/result-entry', label: 'Result Entry', icon: 'orders', group: 'Workflow', step: 'RESULT_ENTRY' },
-  { key: 'wf-quality-review', to: '/app/wf/quality-review', label: 'Quality Review', icon: 'check', group: 'Workflow', step: 'QUALITY_REVIEW' },
-  { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL' },
+  { key: 'wf-collection', to: '/app/wf/collection', label: 'Sample Collection', icon: 'lab', group: 'Workflow', step: 'COLLECTION', nav: false },
+  { key: 'wf-accession', to: '/app/wf/accession', label: 'Accession', icon: 'invoice', group: 'Workflow', step: 'ACCESSION', nav: false },
+  { key: 'wf-grossing', to: '/app/wf/grossing', label: 'Grossing', icon: 'edit', group: 'Workflow', step: 'GROSSING', nav: false },
+  { key: 'wf-result-entry', to: '/app/wf/result-entry', label: 'Result Entry', icon: 'orders', group: 'Workflow', step: 'RESULT_ENTRY', nav: false },
+  { key: 'wf-quality-review', to: '/app/wf/quality-review', label: 'Quality Review', icon: 'check', group: 'Workflow', step: 'QUALITY_REVIEW', nav: false },
+  { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL', nav: false },
   { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Lab Tests', icon: 'clock', group: 'Laboratory' },
   { key: 'reports', to: '/app/reports', label: 'Reports', icon: 'reports', group: 'Manager' },
   { key: 'report-branding', to: '/app/report-branding', label: 'Report Branding', icon: 'branding', group: 'Manager' },
@@ -160,7 +162,7 @@ export function getNavLinks(user) {
   const mine = new Set(user?.screens || []);
   return [...SCREEN_CATALOG, ...EXTRA_NAV]
     .filter((s) => s.nav !== false)
-    .filter((s) => (s.adminOnly ? isAdmin : isAdmin || mine.has(s.key)));
+    .filter((s) => (s.adminOnly ? isAdmin : isAdmin || mine.has(s.key) || (s.anyOf || []).some((k) => mine.has(k))));
 }
 
 export function ChiefAdminLayout() {
