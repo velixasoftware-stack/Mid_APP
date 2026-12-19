@@ -834,6 +834,9 @@ const Bill = sequelize.define('Bill', {
   sgstAmount: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 },
   taxAmount: { type: DataTypes.DECIMAL(10, 2), allowNull: false, defaultValue: 0 }, // cgstAmount + sgstAmount, kept for easy display
   paymentMode: { type: DataTypes.STRING },
+  // Split payment at billing: [{ mode, amount, reference }] - e.g. 600 UPI + 400 Cash.
+  // paymentMode then reads "UPI + Cash". Null for a bill paid in one mode.
+  payments: { type: DataTypes.JSONB },
   visitAddress: { type: DataTypes.STRING },
   transactionNumber: { type: DataTypes.STRING },
   remarks: { type: DataTypes.STRING },

@@ -328,7 +328,15 @@ async function buildPaymentBreakdown(clientId, range) {
     u.outstanding += Number(b.dueAmount) || 0;
 
     if (atBilling > 0.004) {
-      const m = mode(billMode); m.payments += 1; m.collected += atBilling;
+      const split = Array.isArray(b.payments) && b.payments.length ? b.payments : null;
+      if (split) {
+        // A split payment (600 UPI + 400 Cash) counts under each of its modes.
+        for (const p of split) {
+          const m = mode(p.mode || 'Not specified'); m.payments += 1; m.collected += Number(p.amount) || 0;
+        }
+      } else {
+        const m = mode(billMode); m.payments += 1; m.collected += atBilling;
+      }
       u.collected += atBilling;
     }
     for (const d of dues) {

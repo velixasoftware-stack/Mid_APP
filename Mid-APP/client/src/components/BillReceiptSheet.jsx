@@ -42,6 +42,36 @@ const CREDIT_STATUS = {
 // The printable Bill/Receipt layout - shared verbatim between Front Desk
 // (right after a bill is generated) and Orders' "Print Bill" button, so the
 // two can never drift into different-looking receipts again.
+const money2 = (n) => Number(n || 0).toFixed(2);
+/** A split payment at billing, e.g. "UPI ₹600.00 + Cash ₹400.00"; '' when paid in one mode. */
+function splitLabel(bill) {
+  const p = Array.isArray(bill.payments) ? bill.payments : [];
+  return p.length > 1 ? p.map((x) => `${x.mode} ₹${money2(x.amount)}`).join(' + ') : '';
+}
+
+/** The receipt's payment rows: one per mode for a split payment, else mode + transaction no. */
+function PaymentLines({ bill }) {
+  const p = Array.isArray(bill.payments) ? bill.payments : [];
+  if (p.length > 1) {
+    return (
+      <>
+        {p.map((x, i) => (
+          <div key={i}>
+            <span>Paid by {x.mode}{x.reference ? ` (Txn ${x.reference})` : ''}</span>
+            <strong>₹{money2(x.amount)}</strong>
+          </div>
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      <div><span>Payment Mode</span><strong>{bill.paymentMode || (bill.Payor ? 'Credit (billed to payor)' : '—')}</strong></div>
+      {bill.transactionNumber && <div><span>Transaction No</span><strong>{bill.transactionNumber}</strong></div>}
+    </>
+  );
+}
+
 export default function BillReceiptSheet({ bill }) {
   const totalRefunded = bill.BillItems.reduce(
     (sum, item) => sum + (item.Refunds || []).reduce((s, r) => s + Number(r.amount), 0), 0,
@@ -164,7 +194,7 @@ export default function BillReceiptSheet({ bill }) {
               <br />
               <strong>{numberToWords(receivedShown).toUpperCase()} ONLY</strong>
               <br />
-              Payment Mode: <strong>{bill.paymentMode || (bill.Payor ? 'Credit (billed to payor)' : '—')}</strong>
+              Payment Mode: <strong>{splitLabel(bill) || bill.paymentMode || (bill.Payor ? 'Credit (billed to payor)' : '—')}</strong>
             </p>
           )}
 
@@ -213,8 +243,7 @@ export default function BillReceiptSheet({ bill }) {
                   ⚠ Refund was ₹{fmt(m.excessRefund)} more than the cancelled tests' value after discount
                 </div>
               )}
-              <div><span>Payment Mode</span><strong>{bill.paymentMode || (bill.Payor ? 'Credit (billed to payor)' : '—')}</strong></div>
-              {bill.transactionNumber && <div><span>Transaction No</span><strong>{bill.transactionNumber}</strong></div>}
+              <PaymentLines bill={bill} />
             </div>
           ) : (
           <div className="bill-receipt-summary">
@@ -232,8 +261,7 @@ export default function BillReceiptSheet({ bill }) {
             {Number(bill.dueAmount) > 0 && (
               <div className="bill-receipt-due"><span>Due Amount</span><strong>₹{bill.dueAmount}</strong></div>
             )}
-            <div><span>Payment Mode</span><strong>{bill.paymentMode || (bill.Payor ? 'Credit (billed to payor)' : '—')}</strong></div>
-            {bill.transactionNumber && <div><span>Transaction No</span><strong>{bill.transactionNumber}</strong></div>}
+            <PaymentLines bill={bill} />
           </div>
           )}
         </div>

@@ -54,6 +54,9 @@ export default function FrontDesk() {
   const [paymentMode, setPaymentMode] = useState('');
   const [visitAddress, setVisitAddress] = useState('');
   const [transactionNumber, setTransactionNumber] = useState('');
+  // Split payment: one bill paid in several modes (600 UPI + 400 Cash).
+  const [splitPay, setSplitPay] = useState(false);
+  const [payRows, setPayRows] = useState([]);
   const [remarks, setRemarks] = useState('');
   const isCredit = billingType === 'PAYOR';
   const needsTransactionNumber = !isCredit && (paymentMode === 'Card' || paymentMode === 'UPI');
@@ -216,6 +219,17 @@ export default function FrontDesk() {
   // from the patient, it's invoiced to the payor on their own cycle.
   const collectingNow = (!isCredit && hasDue) ? Math.min(netPayable, Math.max(0, Number(amountCollected) || 0)) : netPayable;
   const dueNow = (!isCredit && hasDue) ? Math.max(0, netPayable - collectingNow) : 0;
+  const round2 = (n) => Math.round(n * 100) / 100;
+  const splitTotal = round2(payRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0));
+  const splitLeft = round2(collectingNow - splitTotal);
+  const useSplit = !isCredit && splitPay && collectingNow > 0;
+  function toggleSplit(on) {
+    setSplitPay(on);
+    setPayRows(on ? [{ mode: paymentMode || '', amount: String(collectingNow), reference: transactionNumber || '' }, { mode: '', amount: '', reference: '' }] : []);
+  }
+  const setPayRow = (i, patch) => setPayRows((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const addPayRow = () => setPayRows((rows) => [...rows, { mode: '', amount: splitLeft > 0 ? String(splitLeft) : '', reference: '' }]);
+  const removePayRow = (i) => setPayRows((rows) => rows.filter((_, j) => j !== i));
 
   async function handleGenerateBill(e) {
     e.preventDefault();
@@ -225,7 +239,19 @@ export default function FrontDesk() {
       setError('Ref. Doctor is required - pick a doctor or enter Self.');
       return;
     }
-    if (!isCredit && collectingNow > 0 && !paymentMode) {
+    if (useSplit) {
+      const rows = payRows.filter((r) => r.mode || Number(r.amount));
+      const bad = rows.find((r) => !r.mode || !(Number(r.amount) > 0));
+      if (rows.length === 0 || bad) { setError('Choose the mode and amount for every payment.'); return; }
+      const noRef = rows.find((r) => (r.mode === 'Card' || r.mode === 'UPI') && !r.reference.trim());
+      if (noRef) { setError(`Payment Transaction Number is required for the ${noRef.mode} payment.`); return; }
+      if (Math.abs(splitLeft) > 0.004) {
+        setError(splitLeft > 0
+          ? `The payments add up to ₹${splitTotal} - ₹${splitLeft} more is needed to make ₹${collectingNow}.`
+          : `The payments add up to ₹${splitTotal}, which is ₹${-splitLeft} more than ₹${collectingNow}.`);
+        return;
+      }
+    } else if (!isCredit && collectingNow > 0 && !paymentMode) {
       setError('Payment Mode is required.');
       return;
     }
@@ -237,7 +263,7 @@ export default function FrontDesk() {
       setError('Remarks are required when a discount is given.');
       return;
     }
-    if (needsTransactionNumber && !transactionNumber.trim()) {
+    if (!useSplit && needsTransactionNumber && !transactionNumber.trim()) {
       setError(`Payment Transaction Number is required for ${paymentMode} payments.`);
       return;
     }
@@ -252,9 +278,12 @@ export default function FrontDesk() {
         priority,
         discount: Number(discount) || 0,
         gstPercent: Number(gstPercent) || 0,
-        paymentMode: isCredit ? undefined : paymentMode,
+        paymentMode: isCredit || useSplit ? undefined : paymentMode,
+        payments: useSplit
+          ? payRows.filter((r) => r.mode || Number(r.amount)).map((r) => ({ mode: r.mode, amount: Number(r.amount), reference: r.reference.trim() || undefined }))
+          : undefined,
         visitAddress,
-        transactionNumber: needsTransactionNumber ? transactionNumber : undefined,
+        transactionNumber: !useSplit && needsTransactionNumber ? transactionNumber : undefined,
         remarks,
         payorId: payorId || undefined,
         amountCollected: (!isCredit && hasDue) ? collectingNow : undefined,
@@ -294,6 +323,8 @@ export default function FrontDesk() {
     setHasDue(false);
     setAmountCollected('');
     setPaymentMode('');
+    setSplitPay(false);
+    setPayRows([]);
     setVisitAddress('');
     setTransactionNumber('');
     setRemarks('');
@@ -563,8 +594,40 @@ export default function FrontDesk() {
           </div>
         )}
 
+        {!isCredit && collectingNow > 0 && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500, marginBottom: 8 }} title="e.g. ₹600 by UPI and ₹400 in cash">
+            <input type="checkbox" style={{ width: 'auto' }} checked={splitPay} onChange={(e) => toggleSplit(e.target.checked)} />
+            Split payment (more than one mode)
+          </label>
+        )}
+        {useSplit && (
+          <div className="fd-split">
+            {payRows.map((r, i) => (
+              <div className="fd-split-row" key={i}>
+                <select value={r.mode} onChange={(e) => setPayRow(i, { mode: e.target.value })} aria-label={`Payment ${i + 1} mode`}>
+                  <option value="">— Mode —</option>
+                  <option>Cash</option><option>Card</option><option>UPI</option><option>Insurance</option>
+                </select>
+                <input type="number" min={0} step="0.01" value={r.amount} placeholder="Amount ₹"
+                  onChange={(e) => setPayRow(i, { amount: e.target.value })} aria-label={`Payment ${i + 1} amount`} />
+                {(r.mode === 'Card' || r.mode === 'UPI')
+                  ? <input value={r.reference} placeholder={`${r.mode} transaction no. *`} onChange={(e) => setPayRow(i, { reference: e.target.value })} aria-label={`Payment ${i + 1} transaction number`} />
+                  : <span />}
+                <button type="button" className="secondary fd-split-remove" onClick={() => removePayRow(i)} disabled={payRows.length <= 1} aria-label="Remove this payment">×</button>
+              </div>
+            ))}
+            <div className="fd-split-foot">
+              <button type="button" className="secondary" onClick={addPayRow}>+ Add payment</button>
+              <span className={Math.abs(splitLeft) < 0.005 ? 'fd-split-ok' : 'fd-split-warn'}>
+                Paid ₹{splitTotal} of ₹{collectingNow}
+                {Math.abs(splitLeft) < 0.005 ? ' ✓' : splitLeft > 0 ? ` · ₹${splitLeft} remaining` : ` · ₹${-splitLeft} too much`}
+              </span>
+            </div>
+          </div>
+        )}
+
         <div className="form-grid fd-pay-grid">
-          {!isCredit && collectingNow > 0 && (
+          {!isCredit && collectingNow > 0 && !useSplit && (
             <label><span>Payment Mode *</span>
               <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} required>
                 <option value="">— Select —</option>
@@ -575,7 +638,7 @@ export default function FrontDesk() {
           <label><span>Address (optional)</span>
             <input value={visitAddress} onChange={(e) => setVisitAddress(e.target.value)} />
           </label>
-          {needsTransactionNumber && (
+          {!useSplit && needsTransactionNumber && (
             <label><span>Payment Transaction Number *</span>
               <input
                 value={transactionNumber}
@@ -595,7 +658,7 @@ export default function FrontDesk() {
           </label>
         </div>
         {error && <p className="error-text">{error}</p>}
-        <button className="fd-generate-btn" onClick={handleGenerateBill} disabled={generating || !hasItems || (!isCredit && collectingNow > 0 && !paymentMode)}>{generating ? 'Generating…' : 'Generate Bill'}</button>
+        <button className="fd-generate-btn" onClick={handleGenerateBill} disabled={generating || !hasItems || (!isCredit && collectingNow > 0 && !paymentMode && !useSplit)}>{generating ? 'Generating…' : 'Generate Bill'}</button>
       </div>
       </div>
     </div>

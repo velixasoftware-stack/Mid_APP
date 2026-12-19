@@ -70,7 +70,7 @@ async function createBill(req, res) {
   const {
     patientId, umr, title, name, age, ageUnit, gender, mobile, email, address,
     testIds, packageIds, referredDoctorName, walkInDate, discount, paymentMode, visitAddress, transactionNumber, remarks, payorId,
-    visitType, priority, amountCollected, gstPercent, barcodes,
+    visitType, priority, amountCollected, gstPercent, barcodes, payments,
   } = req.body;
 
   const testIdList = Array.isArray(testIds) ? testIds.map(Number).filter(Boolean) : [];
@@ -202,15 +202,39 @@ async function createBill(req, res) {
   // something is actually being collected right now.
   let paidAmountNum = netPayable;
   let dueAmountNum = 0;
+  // Split payment: several modes for one bill (600 UPI + 400 Cash). Their total
+  // is what is collected now; the rest (if any) stays due as usual.
+  let splitPayments = null;
+  if (!payorId && Array.isArray(payments) && payments.length > 0) {
+    splitPayments = [];
+    for (const p of payments) {
+      const mode = String(p?.mode || '').trim();
+      const amount = Math.round((Number(p?.amount) || 0) * 100) / 100;
+      const reference = String(p?.reference || '').trim();
+      if (!mode) return res.status(400).json({ message: 'Choose a payment mode for every payment' });
+      if (!(amount > 0)) return res.status(400).json({ message: `Enter the amount paid by ${mode}` });
+      if ((mode === 'Card' || mode === 'UPI') && !reference) {
+        return res.status(400).json({ message: `Payment Transaction Number is required for the ${mode} payment` });
+      }
+      splitPayments.push({ mode, amount, reference: reference || null });
+    }
+    const total = Math.round(splitPayments.reduce((s, p) => s + p.amount, 0) * 100) / 100;
+    if (amountCollected !== undefined && amountCollected !== '' && amountCollected !== null
+      && Math.abs(total - Number(amountCollected)) > 0.004) {
+      return res.status(400).json({ message: `The payments add up to ₹${total.toFixed(2)}, not ₹${Number(amountCollected).toFixed(2)}` });
+    }
+  }
   if (!payorId) {
-    paidAmountNum = (amountCollected === undefined || amountCollected === '' || amountCollected === null)
-      ? netPayable
-      : Math.max(0, Number(amountCollected) || 0);
+    paidAmountNum = splitPayments
+      ? Math.round(splitPayments.reduce((s, p) => s + p.amount, 0) * 100) / 100
+      : (amountCollected === undefined || amountCollected === '' || amountCollected === null)
+        ? netPayable
+        : Math.max(0, Number(amountCollected) || 0);
     if (paidAmountNum > netPayable) {
       return res.status(400).json({ message: `Amount collected cannot exceed the net payable amount of ₹${netPayable.toFixed(2)}` });
     }
     dueAmountNum = netPayable - paidAmountNum;
-    if (paidAmountNum > 0 && !paymentMode) {
+    if (paidAmountNum > 0 && !paymentMode && !splitPayments) {
       return res.status(400).json({ message: 'Payment Mode is required' });
     }
   }
@@ -269,9 +293,14 @@ async function createBill(req, res) {
         taxAmount,
         paidAmount: paidAmountNum,
         dueAmount: dueAmountNum,
-        paymentMode: payor ? null : (paidAmountNum > 0 ? paymentMode : null),
+        paymentMode: payor ? null : splitPayments
+          ? [...new Set(splitPayments.map((p) => p.mode))].join(' + ')
+          : (paidAmountNum > 0 ? paymentMode : null),
+        payments: splitPayments && !payor ? splitPayments : null,
         visitAddress: visitAddress || null,
-        transactionNumber: transactionNumber || null,
+        transactionNumber: splitPayments && !payor
+          ? (splitPayments.filter((p) => p.reference).map((p) => `${p.mode}: ${p.reference}`).join(', ') || null)
+          : (transactionNumber || null),
         remarks: remarks || null,
       }, { transaction: t });
 

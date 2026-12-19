@@ -90,6 +90,7 @@ async function start() {
   // column - each round trip to a far-away database adds to every cold start.
   await sequelize.query([
     'ALTER TABLE parameter_master ADD COLUMN IF NOT EXISTS method VARCHAR(255)',
+    'ALTER TABLE bill ADD COLUMN IF NOT EXISTS payments JSONB', // split payment at billing
     // Test-wise processing location (multi-location labs); older samples are processed where collected.
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "processingLocationId" INTEGER REFERENCES client_location(id) ON DELETE SET NULL',
     'UPDATE sample SET "processingLocationId" = "locationId" WHERE "processingLocationId" IS NULL AND "locationId" IS NOT NULL',
