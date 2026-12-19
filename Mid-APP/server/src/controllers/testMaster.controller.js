@@ -280,7 +280,7 @@ async function listTests(req, res) {
   // Universal parameters this client removed from a test for itself only.
   const hidden = await hiddenParameterKeys(clientId);
   // A lab's accredited tests (NABL etc.) and the logo each carries.
-  const accreditedLogoByTestId = clientId
+  const accreditedLogoByTestId = clientId && req.user?.type === 'CLIENT_USER'
     ? new Map((await ClientTestAccreditation.findAll({ where: { clientId } })).map((r) => [r.testId, r.logoId]))
     : null;
 
@@ -1395,6 +1395,8 @@ async function copyFromCentral(req, res) {
 
 // GET <masters>/accreditation-logos - this lab's logos for the Test Master's NABL option.
 async function listLabAccreditationLogos(req, res) {
+  // NABL is managed in the lab's own login only, not from Chief Admin.
+  if (req.user?.type !== 'CLIENT_USER') return res.json([]);
   const clientId = requesterClientId(req);
   if (!clientId) return res.json([]);
   const today = istToday();
@@ -1409,6 +1411,7 @@ async function listLabAccreditationLogos(req, res) {
 // Marks a lab's test as accredited (e.g. NABL) with one of its logos. Reports
 // already approved keep the logo they were approved with.
 async function setTestAccreditation(req, res) {
+  if (req.user?.type !== 'CLIENT_USER') return res.status(403).json({ message: 'NABL is set in the lab\'s own login (Test Master)' });
   const clientId = requesterClientId(req);
   if (!clientId) return res.status(400).json({ message: 'Accreditation is set per lab - open a lab\'s Test Master' });
   const test = await findOwnTest(req, req.params.id, { attributes: ['id'] });

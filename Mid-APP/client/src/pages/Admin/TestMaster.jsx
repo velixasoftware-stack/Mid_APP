@@ -105,10 +105,11 @@ export default function Masters({ base = '/masters', central = false }) {
   // NABL / accreditation logos (a lab's Test Master only).
   const [accrLogos, setAccrLogos] = useState([]);
   const [accrBusy, setAccrBusy] = useState(false);
+  const labOwnMaster = !central && base === '/masters'; // the client login's own Test Master
   useEffect(() => {
-    if (central) return;
+    if (!labOwnMaster) return;
     api.get(`${base}/accreditation-logos`).then((r) => setAccrLogos(r.data)).catch(() => setAccrLogos([]));
-  }, [base, central]);
+  }, [base, labOwnMaster]);
   const activeLogos = accrLogos.filter((l) => l.active);
   const logoName = (id) => accrLogos.find((l) => l.id === id)?.name || 'NABL';
   async function setAccreditation(test, accredited, logoId) {
@@ -553,7 +554,7 @@ This cannot be undone.`)) return;
                   <button type="button" onClick={openAddParameter}>+ Add Parameter</button>
                 </div>
               </div>
-              {!central && (
+              {labOwnMaster && (
                 <div className="nabl-bar">
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontWeight: 600 }}>
                     <input type="checkbox" style={{ width: 'auto' }} disabled={accrBusy || (!selectedTest.accreditationLogoId && activeLogos.length === 0)}
