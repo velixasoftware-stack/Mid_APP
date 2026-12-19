@@ -25,7 +25,7 @@ export default function Sparkline({ points, width = 140, height = 36, showValues
 
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
-      <polyline points={coords.map((c) => c.join(',')).join(' ')} fill="none" stroke="#4f46e5" strokeWidth={big ? 2 : 1.5} />
+      <polyline points={coords.map((c) => c.join(',')).join(' ')} fill="none" stroke="#0d9488" strokeWidth={big ? 2 : 1.5} />
       {coords.map(([x, y], i) => (
         <circle
           key={i}

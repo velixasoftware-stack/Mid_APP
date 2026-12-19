@@ -558,7 +558,7 @@ export default function Masters() {
               <thead><tr><th>Code</th><th>Name</th><th>Tests Included (price each, total)</th><th style={{ textAlign: 'right' }}>Package Price</th><th></th></tr></thead>
               <tbody>
                 {packages.filter((p) => matches(p.packageCode, p.packageName, ...(p.TestMasters || []).map((t) => t.testName))).map((p) => (
-                  <tr key={p.id} style={packageForm.id === p.id ? { background: '#eef2ff' } : undefined}>
+                  <tr key={p.id} style={packageForm.id === p.id ? { background: '#f0fdfa' } : undefined}>
                     <td style={{ whiteSpace: 'nowrap' }}>{p.packageCode}</td>
                     <td>{p.packageName}</td>
                     <td style={{ minWidth: 260 }}><PackageTests pkg={p} priceByTestId={priceByTestId} /></td>

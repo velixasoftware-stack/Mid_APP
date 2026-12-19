@@ -74,8 +74,8 @@ export default function Locations() {
                   key={t.value}
                   style={{
                     display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 14px', borderRadius: 10, cursor: 'pointer', minWidth: 210,
-                    border: `2px solid ${form.locationType === t.value ? '#4f46e5' : '#e2e8f0'}`,
-                    background: form.locationType === t.value ? '#eef2ff' : '#fff', fontWeight: 400,
+                    border: `2px solid ${form.locationType === t.value ? '#0d9488' : '#e2e8f0'}`,
+                    background: form.locationType === t.value ? '#f0fdfa' : '#fff', fontWeight: 400,
                   }}
                 >
                   <input type="radio" name="locationType" value={t.value} checked={form.locationType === t.value} onChange={set('locationType')} style={{ width: 'auto', marginTop: 3 }} />

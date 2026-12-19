@@ -24,8 +24,8 @@ function StatCard({ icon, color, value, label, onClick, selected }) {
       title={selected ? 'Showing these clients - click to show all' : `Show ${label.toLowerCase()} clients below`}
       style={{
         cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit', width: '100%',
-        border: selected ? '2px solid #4f46e5' : '2px solid transparent',
-        boxShadow: selected ? '0 0 0 3px rgba(79, 70, 229, 0.15)' : undefined,
+        border: selected ? '2px solid #0d9488' : '2px solid transparent',
+        boxShadow: selected ? '0 0 0 3px rgba(13, 148, 136, 0.15)' : undefined,
       }}
     >
       {inner}

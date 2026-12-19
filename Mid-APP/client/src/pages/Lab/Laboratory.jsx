@@ -176,6 +176,9 @@ export default function Laboratory() {
 
   return (
     <div>
+      <p className="lab-page-crumbs">Home<span>›</span>Laboratory<span>›</span>{current.key === 'ALL' ? 'Worklist' : current.label}</p>
+      <h2 className="lab-page-title">Laboratory Worklist</h2>
+      <p className="lab-page-sub">Tests in the laboratory, from sample collection to report approval.</p>
       {tabs.length > 1 && (
         <div className="lab-step-tabs" role="tablist">
           {tabs.map((t) => (
@@ -218,7 +221,8 @@ function LabAllTests() {
     }
   }
   const [statusFilter, setStatusFilter] = useState('');
-  const [search, setSearch] = useState('');
+  // ?q= from the top bar search.
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const [fromDate, setFromDate] = useState(() => daysAgoISO(3));
   const [toDate, setToDate] = useState(() => todayISO());
   const [viewMode, setViewMode] = useState('cards'); // cards | list
@@ -260,6 +264,17 @@ function LabAllTests() {
   // verified/released) always shows regardless of date, so a sample that's
   // been sitting pending for longer than the default window never silently
   // drops off the queue.
+  // Department (test group) chips with their open-test counts; one picked narrows the list.
+  const [dept, setDept] = useState('');
+  const deptCounts = useMemo(() => {
+    const m = new Map();
+    for (const s of samples) {
+      if (['RELEASED', 'CANCELLED'].includes(s.status)) continue;
+      const name = s.BillItem?.TestMaster?.category?.trim() || 'Other';
+      m.set(name, (m.get(name) || 0) + 1);
+    }
+    return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [samples]);
   const visibleSamples = useMemo(() => {
     const q = search.trim();
     const bucket = TAB_STATUSES[statusFilter];
@@ -268,10 +283,11 @@ function LabAllTests() {
       const walkInDate = s.BillItem?.Bill?.walkInDate;
       const matchesFrom = isOutstanding || !fromDate || !walkInDate || walkInDate >= fromDate;
       const matchesTo = isOutstanding || !toDate || !walkInDate || walkInDate <= toDate;
-      return (!bucket || bucket.includes(s.status)) && matchesSearch(s, q) && matchesFrom && matchesTo;
+      const inDept = !dept || (s.BillItem?.TestMaster?.category?.trim() || 'Other') === dept;
+      return (!bucket || bucket.includes(s.status)) && matchesSearch(s, q) && matchesFrom && matchesTo && inDept;
     });
     return [...list].sort((a, b) => b.id - a.id);
-  }, [samples, statusFilter, search, fromDate, toDate, TAB_STATUSES]);
+  }, [samples, statusFilter, search, fromDate, toDate, TAB_STATUSES, dept]);
 
   const visibleGroups = useMemo(() => groupByBill(visibleSamples), [visibleSamples]);
 
@@ -439,6 +455,16 @@ function LabAllTests() {
 
   return (
     <div>
+      {deptCounts.length > 1 && (
+        <div className="lab-dept-chips">
+          {deptCounts.map(([name, n]) => (
+            <button key={name} type="button" className={`lab-dept-chip${dept === name ? ' active' : ''}`}
+              onClick={() => setDept((d) => (d === name ? '' : name))} title={dept === name ? 'Show all departments' : `Show only ${name}`}>
+              {name}<strong>{n}</strong>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="topbar compact-header">
         <h3 className="section-heading" style={{ margin: 0 }}>
           <span className="icon-badge"><Icon name="lab" size={15} /></span> Patients

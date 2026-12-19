@@ -181,8 +181,8 @@ function WelcomeArt({ stats }) {
       <svg viewBox="0 0 640 280" preserveAspectRatio="xMaxYMid slice" className="vh-art-svg">
         <defs>
           <linearGradient id="vhBg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#4338ca" />
-            <stop offset="0.55" stopColor="#4f46e5" />
+            <stop offset="0" stopColor="#0f766e" />
+            <stop offset="0.55" stopColor="#0d9488" />
             <stop offset="1" stopColor="#0ea5e9" />
           </linearGradient>
           <linearGradient id="vhGreen" x1="0" y1="0" x2="1" y2="0">

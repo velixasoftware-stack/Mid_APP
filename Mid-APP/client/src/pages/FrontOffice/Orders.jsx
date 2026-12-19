@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { Icon } from '../../components/Icons';
@@ -32,7 +32,13 @@ export default function Orders() {
 
   const [bills, setBills] = useState([]);
   const [expandedBillIds, setExpandedBillIds] = useState(() => new Set());
-  const [search, setSearch] = useState('');
+  // ?q= from the top bar search.
+  const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
+  const routeLocation = useLocation();
+  useEffect(() => {
+    const q = new URLSearchParams(routeLocation.search).get('q');
+    if (q != null) setSearch(q);
+  }, [routeLocation.search]);
   // Defaults to the last 7 days so the list isn't every order ever placed -
   // "Clear dates" (below) drops the filter to show everything.
   const [fromDate, setFromDate] = useState(() => daysAgoISO(7));

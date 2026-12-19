@@ -134,7 +134,7 @@ export default function ProcessingLocations() {
                   <td data-label="Sample">{t.sampleType || '—'}</td>
                   <td data-label="Processing location">
                     <select value={t.locationId || COLLECTED} disabled={busy} onChange={(e) => assign([t.id], e.target.value)}
-                      style={t.locationId ? { borderColor: '#4f46e5', background: '#eef2ff', fontWeight: 600 } : undefined}>
+                      style={t.locationId ? { borderColor: '#0d9488', background: '#f0fdfa', fontWeight: 600 } : undefined}>
                       <option value={COLLECTED}>Where collected</option>
                       {data.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                     </select>

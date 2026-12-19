@@ -10,10 +10,10 @@ import api from '../api/client';
 // key the backend's RoleScreenDefault/ClientRoleScreen tables use. `group`
 // controls which labelled section of the sidebar it's rendered under.
 export const SCREEN_CATALOG = [
-  { key: 'billing', to: '/app/billing', label: 'Patient & Billing', icon: 'billing', group: 'Front Office' },
-  { key: 'orders', to: '/app/orders', label: 'Orders', icon: 'orders', group: 'Front Office' },
+  { key: 'billing', to: '/app/billing', label: 'Bookings', icon: 'billing', group: 'Front Office' },
+  { key: 'orders', to: '/app/orders', label: 'Billing', icon: 'orders', group: 'Front Office' },
   // Laboratory holds the workflow step tabs too, so any of their screens opens it.
-  { key: 'lab', to: '/app/lab', label: 'Laboratory', icon: 'lab', group: 'Laboratory', anyOf: ['lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'] },
+  { key: 'lab', to: '/app/lab', label: 'Laboratory Worklist', icon: 'lab', group: 'Laboratory', anyOf: ['lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'] },
   // A tab inside Laboratory (and its own page at /app/barcode-receive), not a menu item.
   { key: 'barcode-receive', to: '/app/barcode-receive', label: 'Barcode Received', icon: 'lab', group: 'Laboratory', nav: false },
   // Test-group workflow step screens - shown when a workflow uses the step (see Workflow Configuration).
@@ -23,7 +23,7 @@ export const SCREEN_CATALOG = [
   { key: 'wf-result-entry', to: '/app/wf/result-entry', label: 'Result Entry', icon: 'orders', group: 'Workflow', step: 'RESULT_ENTRY', nav: false },
   { key: 'wf-quality-review', to: '/app/wf/quality-review', label: 'Quality Review', icon: 'check', group: 'Workflow', step: 'QUALITY_REVIEW', nav: false },
   { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL', nav: false },
-  { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Lab Tests', icon: 'clock', group: 'Laboratory' },
+  { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Tests', icon: 'clock', group: 'Laboratory' },
   { key: 'reports', to: '/app/reports', label: 'Reports', icon: 'reports', group: 'Manager' },
   { key: 'report-branding', to: '/app/report-branding', label: 'Report Branding', icon: 'branding', group: 'Manager' },
   { key: 'payor-invoices', to: '/app/payor-invoices', label: 'Payor Invoices', icon: 'invoice', group: 'Manager' },
@@ -138,7 +138,7 @@ function LabBrand({ name, location }) {
       <div className="lab-brand-mark" title={name}>{initials}</div>
       <div className="lab-brand-text">
         <div className="lab-brand-name" title={name}>{name || 'Your Lab'}</div>
-        {location && <div className="lab-brand-sub">{location}</div>}
+        <div className="lab-brand-sub">{location ? `Laboratory Information System · ${location}` : 'Laboratory Information System'}</div>
       </div>
     </div>
   );
@@ -290,6 +290,17 @@ export function AppLayout() {
   const [menuQuery, setMenuQuery] = useState('');
   const searchRef = useRef(null);
   const navigate = useNavigate();
+  // Top bar search: patient / UMR / mobile / order no. / barcode, opened in Billing (orders) or the worklist.
+  const [globalQuery, setGlobalQuery] = useState('');
+  const canBook = links.some((l) => l.key === 'billing');
+  function globalSearch(e) {
+    e.preventDefault();
+    const q = globalQuery.trim();
+    if (!q) return;
+    const target = links.some((l) => l.key === 'orders') ? '/app/orders' : '/app/lab';
+    navigate(`${target}?q=${encodeURIComponent(q)}`);
+    setGlobalQuery('');
+  }
   function toggleCollapsed() {
     setCollapsed((c) => { localStorage.setItem('vl_nav_collapsed', c ? '0' : '1'); return !c; });
   }
@@ -374,6 +385,7 @@ export function AppLayout() {
             </div>
           ) : (
             <>
+              <div className="nav-group-label lab-overview-label">Overview</div>
               <NavLink to="/app" end title="Dashboard"><Icon name="home" size={17} /><span>Dashboard</span></NavLink>
               {groupNavLinks(links).map((g) => (
                 <div className={`nav-group nav-group-${groupSlug(g.label)}${closedGroups.has(g.label) ? ' closed' : ''}`} key={g.label}>
@@ -420,13 +432,23 @@ export function AppLayout() {
               aria-label={collapsed ? 'Maximise menu' : 'Minimise menu'} title={collapsed ? 'Maximise menu' : 'Minimise menu'}>
               <Icon name="menu" size={18} />
             </button>
-            <span className={`badge ${auth?.client?.paymentStatus}`}>{auth?.client?.paymentStatus}</span>
+            <form className="lab-global-search" onSubmit={globalSearch} role="search">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+              <input value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} placeholder="Search patient, UMR, mobile, order no. or barcode" aria-label="Search patients and orders" />
+            </form>
+            {canBook && (
+              <button type="button" className="lab-quick-book" onClick={() => navigate('/app/billing')}>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
+                Quick booking
+              </button>
+            )}
             {auth?.client?.multiLocation && auth.client.locationName && (
               <span className="topbar-location" title="The location you are logged in at"><Icon name="pin" size={14} />{auth.client.locationName}</span>
             )}
           </div>
           <TopbarClock />
           <div className="topbar-right">
+            <span className={`badge ${auth?.client?.paymentStatus}`}>{auth?.client?.paymentStatus}</span>
             {/* Paying for the lab is the lab admin's job only. */}
             {auth?.user?.isAdmin && !paymentRequired && auth?.client?.qrPaymentRequired !== false && (
               <button className="secondary" onClick={() => setShowPaymentModal(true)}>Pay in Advance</button>

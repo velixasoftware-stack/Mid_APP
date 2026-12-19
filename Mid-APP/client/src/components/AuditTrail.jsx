@@ -9,7 +9,7 @@ function toneOf(event) {
   if (/verified/i.test(event)) return { dot: '#14b8a6', bg: '#f0fdfa' };
   if (/message/i.test(event)) return { dot: '#8b5cf6', bg: '#f5f3ff' };
   if (/created|added/i.test(event)) return { dot: '#0f172a', bg: '#f8fafc' };
-  return { dot: '#6366f1', bg: '#eef2ff' };
+  return { dot: '#14b8a6', bg: '#f0fdfa' };
 }
 const when = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
 const FILTERS = [['', 'All'], ['money', 'Billing & money'], ['lab', 'Lab steps'], ['problem', 'Cancellations & revokes']];

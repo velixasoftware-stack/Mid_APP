@@ -18,7 +18,7 @@
   font-size: 40px;
   font-weight: 800;
   line-height: 1.1;
-  color: #4338ca;
+  color: #0f766e;
   letter-spacing: -0.5px;
   overflow-wrap: anywhere;
 }
@@ -68,7 +68,7 @@
 .vh-up { color: #0d9488; }
 .vh-down { color: #c026d3; }
 .vh-flat { color: #64748b; font-weight: 500; font-size: 12px; }
-.vh-stat.vh-blue { background: #eef2ff; border-color: #d6e7fd; } .vh-blue .vh-stat-icon, .vh-action.vh-blue svg { color: #4f46e5; }
+.vh-stat.vh-blue { background: #f0fdfa; border-color: #d6e7fd; } .vh-blue .vh-stat-icon, .vh-action.vh-blue svg { color: #0d9488; }
 .vh-stat.vh-purple { background: #f3edff; border-color: #e6dcfd; } .vh-purple .vh-stat-icon, .vh-action.vh-purple svg { color: #7c3aed; }
 .vh-stat.vh-green { background: #effdfb; border-color: #ccf3ee; } .vh-green .vh-stat-icon, .vh-action.vh-green svg { color: #0d9488; }
 .vh-stat.vh-pink { background: #fdf4ff; border-color: #fae8ff; } .vh-pink .vh-stat-icon, .vh-action.vh-pink svg { color: #c026d3; }
@@ -109,7 +109,7 @@
 }
 .vh-action svg { width: 30px; height: 30px; }
 .vh-action:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(15, 40, 90, .1); }
-.vh-action.vh-blue { background: #eef2ff !important; }
+.vh-action.vh-blue { background: #f0fdfa !important; }
 .vh-action.vh-purple { background: #f1eaff !important; }
 .vh-action.vh-green { background: #e6fbf8 !important; }
 .vh-action.vh-amber { background: #fff3df !important; }
@@ -133,7 +133,7 @@
 
 /* Greeting */
 .vh-greet { font-size: 20px; color: #1f2937; margin-bottom: 2px; }
-.vh-greet strong { color: #312e81; }
+.vh-greet strong { color: #134e4a; }
 .vh-meta { font-size: 14px; }
 
 /* Today's revenue strip (in place of the feature icons) */
@@ -147,9 +147,9 @@
 .vh-rev-label { font-size: 12px; font-weight: 600; color: #475569; white-space: nowrap; }
 .vh-rev-value { font-size: 17px; font-weight: 800; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vh-rev-sub { font-size: 11px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vh-rev-blue { border-color: #4f46e5; background: #eef2ff; }
+.vh-rev-blue { border-color: #0d9488; background: #f0fdfa; }
 .vh-rev-green { border-color: #0d9488; background: #f0fdfa; }
-.vh-rev-indigo { border-color: #4f46e5; background: #eef2ff; }
+.vh-rev-indigo { border-color: #0d9488; background: #f0fdfa; }
 .vh-rev-amber { border-color: #ea580c; background: #fff7ed; }
 .vh-rev-red { border-color: #c026d3; background: #fdf4ff; }
 .vh-rev-red .vh-rev-value { color: #a21caf; }
