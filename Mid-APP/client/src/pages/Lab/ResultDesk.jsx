@@ -3,21 +3,24 @@ import api from '../../api/client';
 import ReviewResults from './ReviewResults';
 
 /**
- * Result Entry / Quality Review / Doctor Approval in three panels:
+ * Result Entry / Quality Review / Doctor Approval in three columns:
  *   1. pending patients (orders), with department, date and search filters
- *   2. the selected patient and their tests at this step
- *   3. one test's results (Prev / Next), remarks and the step's actions.
+ *   2. the selected patient's tests at this step (tick the ones to work on)
+ *   3. the ticked tests' parameters: result, unit, normal range, method, flag,
+ *      the patient's previous result and the change (delta) - plus Previous
+ *      Results (date-wise history) and Preview (report-style) windows.
  * Result Entry edits and submits results; the review steps approve or send back.
  */
 const MODE = {
-  RESULT_ENTRY: { title: 'Result Entry', listTitle: 'Pending Patients', pill: 'Pending', allLabel: 'Submit All' },
-  QUALITY_REVIEW: { title: 'Quality Review', listTitle: 'Awaiting Review', pill: 'To review', allLabel: 'Approve All' },
-  DOCTOR_APPROVAL: { title: 'Doctor Approval', listTitle: 'Awaiting Approval', pill: 'To approve', allLabel: 'Approve & Release All' },
+  RESULT_ENTRY: { title: 'Result Entry', listTitle: 'Pending Patients', pill: 'Pending', allLabel: 'Submit' },
+  QUALITY_REVIEW: { title: 'Quality Review', listTitle: 'Awaiting Review', pill: 'To review', allLabel: 'Approve' },
+  DOCTOR_APPROVAL: { title: 'Doctor Approval', listTitle: 'Awaiting Approval', pill: 'To approve', allLabel: 'Approve & Release' },
 };
-const PAGE = 8;
+const PAGE = 10;
 
 const istDay = (iso) => (iso ? new Date(new Date(iso).getTime() + 330 * 60000).toISOString().slice(0, 10) : '');
 const fmtDT = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
+const fmtD = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—');
 const testOf = (s) => s.BillItem?.TestMaster || {};
 const paramsOf = (s) => testOf(s).ParameterMasters || [];
 const hasValue = (v) => v != null && String(v).trim() !== '';
@@ -42,6 +45,109 @@ function flagOf(value, p) {
   if (hasValue(p.normalRangeLow) && !Number.isNaN(lo) && v < lo) return 'L';
   return null;
 }
+/** Change from the previous result: "+1.2 (+8%)". */
+function deltaOf(current, previous) {
+  const c = Number(current);
+  const p = Number(previous);
+  if (!hasValue(current) || !hasValue(previous) || Number.isNaN(c) || Number.isNaN(p)) return null;
+  const diff = c - p;
+  const pct = p !== 0 ? Math.round((diff / Math.abs(p)) * 100) : null;
+  const n = Number.isInteger(diff) ? String(diff) : diff.toFixed(2).replace(/\.?0+$/, '');
+  return { up: diff > 0, down: diff < 0, text: `${diff > 0 ? '+' : ''}${n}`, pct: pct !== null ? `${pct > 0 ? '+' : ''}${pct}%` : '' };
+}
+
+/** Previous Results window: every parameter of the ticked tests, date-wise (newest first). */
+function HistoryWindow({ order, tests, previous, values, onClose }) {
+  const params = tests.flatMap((s) => paramsOf(s).filter((p) => !p.isInterpretation).map((p) => ({ s, p })));
+  const visits = new Map();
+  for (const { p } of params) {
+    for (const h of previous[p.id]?.history || []) visits.set(h.billNo, { billNo: h.billNo, date: h.visitedAt || h.date });
+  }
+  const cols = [...visits.values()].sort((a, b) => new Date(b.date) - new Date(a.date));
+  const valueAt = (p, billNo) => (previous[p.id]?.history || []).find((h) => h.billNo === billNo);
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card rd-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="rd-modal-head">
+          <h3>Previous Results – {nameOf(order.patient)} <span className="cell-sub">UMR {order.patient?.umr}</span></h3>
+          <button type="button" className="secondary" onClick={onClose}>Close</button>
+        </div>
+        {cols.length === 0 ? <p className="cell-sub">No earlier released results for these tests.</p> : (
+          <div className="rd-table-wrap">
+            <table className="rd-table rd-history">
+              <thead>
+                <tr>
+                  <th>Parameter</th><th>Unit</th><th className="rd-now">Current</th>
+                  {cols.map((c) => <th key={c.billNo}>{fmtD(c.date)}<small>Order {c.billNo}</small></th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {params.map(({ s, p }) => (
+                  <tr key={`${s.id}-${p.id}`}>
+                    <td><b>{p.parameterName}</b><small className="cell-sub"> · {testOf(s).testName}</small></td>
+                    <td>{p.unit || ''}</td>
+                    <td className="rd-now"><b className={flagOf(values[s.id]?.[p.id], p) ? 'rd-abn' : ''}>{hasValue(values[s.id]?.[p.id]) ? values[s.id][p.id] : '—'}</b></td>
+                    {cols.map((c) => {
+                      const h = valueAt(p, c.billNo);
+                      return <td key={c.billNo} className={h?.isAbnormal ? 'rd-abn' : ''}>{h ? h.value : '—'}</td>;
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Preview window: the ticked tests as they will read on the report. */
+function PreviewWindow({ order, tests, values, remarks, onClose }) {
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card rd-modal rd-preview" onClick={(e) => e.stopPropagation()}>
+        <div className="rd-modal-head">
+          <h3>Result Preview</h3>
+          <span style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="secondary" onClick={() => window.print()}>Print</button>
+            <button type="button" className="secondary" onClick={onClose}>Close</button>
+          </span>
+        </div>
+        <div className="rd-preview-page">
+          <div className="rd-preview-patient">
+            <div><span>Patient</span><b>{nameOf(order.patient)}</b></div>
+            <div><span>Order ID</span><b>{order.billNo}</b></div>
+            <div><span>Age / Gender</span><b>{ageGender(order.patient)}</b></div>
+            <div><span>UMR</span><b>{order.patient?.umr}</b></div>
+          </div>
+          {tests.map((s) => (
+            <div key={s.id} className="rd-preview-test">
+              <h4>{testOf(s).testName}</h4>
+              <table>
+                <thead><tr><th>Parameter</th><th>Result</th><th>Unit</th><th>Bio. Ref. Interval</th><th>Method</th></tr></thead>
+                <tbody>
+                  {paramsOf(s).filter((p) => !p.isInterpretation && hasValue(values[s.id]?.[p.id])).map((p) => (
+                    <tr key={p.id}>
+                      <td>{p.parameterName}</td>
+                      <td className={flagOf(values[s.id][p.id], p) ? 'rd-abn' : ''}><b>{values[s.id][p.id]}</b></td>
+                      <td>{p.unit || ''}</td><td>{rangeText(p)}</td><td>{p.method || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {paramsOf(s).filter((p) => p.isInterpretation && hasValue(values[s.id]?.[p.id])).map((p) => (
+                <p key={p.id}><b>{p.parameterName}:</b> {values[s.id][p.id]}</p>
+              ))}
+              {testOf(s).sampleType && <p><b>Sample Type:</b> {testOf(s).sampleType}</p>}
+              {hasValue(remarks[s.id]) && <p><b>Remarks:</b> {remarks[s.id]}</p>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function ResultDesk({ stage }) {
   const mode = MODE[stage];
@@ -50,16 +156,16 @@ export default function ResultDesk({ stage }) {
   const [filters, setFilters] = useState({ dept: '', from: '', to: '', q: '' });
   const [page, setPage] = useState(0);
   const [billId, setBillId] = useState(null);
-  const [testIdx, setTestIdx] = useState(0);
   const [checked, setChecked] = useState(() => new Set());
   const [values, setValues] = useState({}); // sampleId -> { parameterId: value }
   const [remarks, setRemarks] = useState({}); // sampleId -> text
+  const [previous, setPrevious] = useState({}); // parameterId -> { value, date, history }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [fullEditor, setFullEditor] = useState(null);
+  const [win, setWin] = useState(null); // 'history' | 'preview' | 'editor'
 
-  async function load(keepBill = true) {
+  async function load() {
     const { data } = await api.get('/lab/samples', { params: { stage } });
     setSamples(data);
     const v = {};
@@ -70,13 +176,10 @@ export default function ResultDesk({ stage }) {
     }
     setValues(v);
     setRemarks(r);
-    if (!keepBill) setBillId(null);
   }
-  useEffect(() => { load(false).catch((e) => setError(e.response?.data?.message || 'Could not load')); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setBillId(null); load().catch((e) => setError(e.response?.data?.message || 'Could not load')); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const departments = useMemo(() => [...new Set((samples || []).map((s) => testOf(s).category?.trim() || 'Other'))].sort(), [samples]);
-
-  // Orders (one per patient visit) after the filters.
   const orders = useMemo(() => {
     const q = filters.q.trim().toLowerCase();
     const map = new Map();
@@ -97,13 +200,19 @@ export default function ResultDesk({ stage }) {
   const pages = Math.max(1, Math.ceil(orders.length / PAGE));
   const shown = orders.slice(page * PAGE, page * PAGE + PAGE);
   const order = orders.find((o) => o.billId === billId) || null;
-  const test = order ? order.samples[Math.min(testIdx, order.samples.length - 1)] : null;
-
+  const picked = order ? order.samples.filter((s) => checked.has(s.id)) : [];
   useEffect(() => { if (page >= pages) setPage(pages - 1); }, [pages, page]);
-  function pick(o) { setBillId(o.billId); setTestIdx(0); setChecked(new Set(o.samples.map((s) => s.id))); setError(''); setMessage(''); }
+
+  function pick(o) {
+    setBillId(o.billId);
+    setChecked(new Set(o.samples.length ? [o.samples[0].id] : []));
+    setError(''); setMessage(''); setPrevious({});
+    api.get(`/lab/bills/${o.billId}/previous-results`).then((r) => setPrevious(r.data || {})).catch(() => {});
+  }
+  const toggle = (id) => setChecked((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const missing = (s) => paramsOf(s).filter((p) => !p.isInterpretation && !hasValue(values[s.id]?.[p.id]));
-  const enteredPill = (s) => (missing(s).length === 0 && paramsOf(s).length ? 'Entered' : mode.pill);
+  const entered = (s) => missing(s).length === 0 && paramsOf(s).length > 0;
 
   async function run(fn) {
     setBusy(true); setError(''); setMessage('');
@@ -129,24 +238,21 @@ export default function ResultDesk({ stage }) {
     if (!reason?.trim()) return;
     run(async () => (await api.post(`/lab/samples/${s.id}/send-back`, { reason })).data.message);
   }
-  const checkedList = order ? order.samples.filter((s) => checked.has(s.id)) : [];
+  const setValue = (sid, pid, v) => setValues((x) => ({ ...x, [sid]: { ...x[sid], [pid]: v } }));
 
   return (
     <div className="rd">
-      <div className="rd-filters card">
-        <label><span>Department</span>
-          <select value={filters.dept} onChange={(e) => { setFilters((f) => ({ ...f, dept: e.target.value })); setPage(0); }}>
-            <option value="">All departments</option>
-            {departments.map((d) => <option key={d}>{d}</option>)}
-          </select>
-        </label>
-        <label><span>From Date</span><input type="date" value={filters.from} onChange={(e) => { setFilters((f) => ({ ...f, from: e.target.value })); setPage(0); }} /></label>
-        <label><span>To Date</span><input type="date" value={filters.to} onChange={(e) => { setFilters((f) => ({ ...f, to: e.target.value })); setPage(0); }} /></label>
-        <label><span>Status</span><select value="pending" disabled><option value="pending">{mode.pill}</option></select></label>
-        <div className="rd-filter-actions">
-          <button type="button" className="secondary" onClick={() => { setFilters({ dept: '', from: '', to: '', q: '' }); setPage(0); }}>Clear</button>
-          <button type="button" onClick={() => load()} disabled={busy}>⟳ Refresh</button>
-        </div>
+      <div className="rd-filters">
+        <select value={filters.dept} onChange={(e) => { setFilters((f) => ({ ...f, dept: e.target.value })); setPage(0); }} aria-label="Department">
+          <option value="">All departments</option>
+          {departments.map((d) => <option key={d}>{d}</option>)}
+        </select>
+        <label><span>From</span><input type="date" value={filters.from} onChange={(e) => { setFilters((f) => ({ ...f, from: e.target.value })); setPage(0); }} /></label>
+        <label><span>To</span><input type="date" value={filters.to} onChange={(e) => { setFilters((f) => ({ ...f, to: e.target.value })); setPage(0); }} /></label>
+        <span className="rd-status">{mode.pill}</span>
+        <span style={{ flex: 1 }} />
+        <button type="button" className="secondary" onClick={() => { setFilters({ dept: '', from: '', to: '', q: '' }); setPage(0); }}>Clear</button>
+        <button type="button" onClick={() => load()} disabled={busy}>⟳ Refresh</button>
       </div>
       {error && <p className="error-text">{error}</p>}
       {message && <p className="rd-msg">{message}</p>}
@@ -155,141 +261,153 @@ export default function ResultDesk({ stage }) {
         {/* 1. Pending patients */}
         <section className="card rd-col">
           <div className="rd-head"><h3>{mode.listTitle}</h3><span className="rd-count">{orders.length}</span></div>
-          <input className="rd-search" placeholder="Search by name / UMR / order / barcode" value={filters.q}
+          <input className="rd-search" placeholder="Search name / UMR / order / barcode" value={filters.q}
             onChange={(e) => { setFilters((f) => ({ ...f, q: e.target.value })); setPage(0); }} />
           <div className="rd-list">
             {samples === null && <p className="cell-sub">Loading…</p>}
             {samples && orders.length === 0 && <p className="cell-sub">Nothing waiting at {mode.title}.</p>}
             {shown.map((o) => (
-              <div key={o.billId} className={`rd-patient-wrap${o.billId === billId ? ' open' : ''}`}>
-                <button type="button" className={`rd-patient${o.billId === billId ? ' active' : ''}`} onClick={() => pick(o)}>
-                  <span className="rd-avatar">{(o.patient?.name || '?').charAt(0).toUpperCase()}</span>
-                  <span className="rd-patient-text">
-                    <strong>{nameOf(o.patient)}</strong>
-                    <small>UMR: {o.patient?.umr} | Order: {o.billNo}</small>
-                    <small>Age / Gender: {ageGender(o.patient)}</small>
-                  </span>
-                  <span className="rd-tests-chip">{o.samples.length} Test{o.samples.length === 1 ? '' : 's'}</span>
-                </button>
-                {/* The selected patient's tests, one below the other. */}
-                {o.billId === billId && (
-                  <div className="rd-tests">
-                    {o.samples.map((s, i) => (
-                      <div key={s.id} className={`rd-test${test?.id === s.id ? ' active' : ''}`}>
-                        <input type="checkbox" checked={checked.has(s.id)} aria-label={`Select ${testOf(s).testName}`}
-                          onChange={() => setChecked((c) => { const n = new Set(c); if (n.has(s.id)) n.delete(s.id); else n.add(s.id); return n; })} />
-                        <button type="button" onClick={() => setTestIdx(i)}>{testOf(s).testName}</button>
-                        <span className={`rd-pill ${editing && enteredPill(s) === 'Entered' ? 'done' : 'pending'}`}>{editing ? enteredPill(s) : mode.pill}</span>
-                      </div>
-                    ))}
-                    <button type="button" className="rd-all" disabled={busy || checkedList.length === 0}
-                      onClick={() => run(() => (editing ? submit(checkedList) : approve(checkedList)))}>
-                      ✓ {mode.allLabel} ({checkedList.length} Test{checkedList.length === 1 ? '' : 's'})
-                    </button>
-                  </div>
-                )}
-              </div>
+              <button key={o.billId} type="button" className={`rd-patient${o.billId === billId ? ' active' : ''}`} onClick={() => pick(o)}>
+                <span className="rd-avatar">{(o.patient?.name || '?').charAt(0).toUpperCase()}</span>
+                <span className="rd-patient-text">
+                  <strong>{nameOf(o.patient)}</strong>
+                  <small>{o.patient?.umr} · {ageGender(o.patient)}</small>
+                  <small>Order {o.billNo}</small>
+                </span>
+                <span className="rd-tests-chip">{o.samples.length}</span>
+              </button>
             ))}
           </div>
           {orders.length > PAGE && (
             <div className="rd-pager">
               <button type="button" className="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>‹</button>
-              <span>Page {page + 1} of {pages}</span>
+              <span>{page + 1} / {pages}</span>
               <button type="button" className="secondary" disabled={page >= pages - 1} onClick={() => setPage((p) => p + 1)}>›</button>
             </div>
           )}
         </section>
 
-        {/* 3. Test details & results */}
+        {/* 2. The selected patient's tests */}
+        <section className="card rd-col">
+          <div className="rd-head"><h3>Pending Tests</h3><span className="rd-count">{order ? order.samples.length : 0}</span></div>
+          {!order ? <p className="cell-sub">Select a patient.</p> : (
+            <>
+              <p className="rd-test-for">{nameOf(order.patient)}</p>
+              <label className="rd-test-all">
+                <input type="checkbox" checked={picked.length === order.samples.length}
+                  onChange={() => setChecked(picked.length === order.samples.length ? new Set() : new Set(order.samples.map((s) => s.id)))} />
+                Select all
+              </label>
+              <div className="rd-tests">
+                {order.samples.map((s) => (
+                  <label key={s.id} className={`rd-test${checked.has(s.id) ? ' active' : ''}`}>
+                    <input type="checkbox" checked={checked.has(s.id)} onChange={() => toggle(s.id)} />
+                    <span>{testOf(s).testName}<small>{testOf(s).category || 'No group'}</small></span>
+                    <span className={`rd-pill ${editing && entered(s) ? 'done' : 'pending'}`}>{editing ? (entered(s) ? 'Entered' : 'Pending') : mode.pill}</span>
+                  </label>
+                ))}
+              </div>
+              <button type="button" className="rd-all" disabled={busy || picked.length === 0}
+                onClick={() => run(() => (editing ? submit(picked) : approve(picked)))}>
+                ✓ {mode.allLabel} {picked.length} test{picked.length === 1 ? '' : 's'}
+              </button>
+            </>
+          )}
+        </section>
+
+        {/* 3. The ticked tests' parameters and results */}
         <section className="card rd-col rd-detail">
           <div className="rd-head">
-            <h3>Test Details &amp; Results</h3>
-            {order && (
-              <div className="rd-nav">
-                <button type="button" className="secondary" disabled={testIdx === 0} onClick={() => setTestIdx((i) => i - 1)} aria-label="Previous test">‹</button>
-                <span>{Math.min(testIdx, order.samples.length - 1) + 1} of {order.samples.length}</span>
-                <button type="button" className="secondary" disabled={testIdx >= order.samples.length - 1} onClick={() => setTestIdx((i) => i + 1)} aria-label="Next test">›</button>
-              </div>
+            <h3>Results</h3>
+            {order && picked.length > 0 && (
+              <span className="rd-head-tools">
+                <button type="button" className="secondary" onClick={() => setWin('history')}>🕘 Previous Results</button>
+                <button type="button" className="secondary" onClick={() => setWin('preview')}>👁 Preview</button>
+                {editing && <button type="button" className="secondary" onClick={() => setWin('editor')}>Full editor</button>}
+              </span>
             )}
           </div>
-          {!test ? <p className="cell-sub">Select a patient on the left to see their test results.</p> : (
+          {!order ? <p className="cell-sub">Select a patient, then tick their tests.</p> : picked.length === 0 ? <p className="cell-sub">Tick a test to see its parameters.</p> : (
             <>
               <div className="rd-patient-line">
                 <strong>{nameOf(order.patient)}</strong>
                 <span>UMR <b>{order.patient?.umr}</b></span>
                 <span><b>{ageGender(order.patient)}</b></span>
                 <span>Order <b>{order.billNo}</b></span>
-                {order.patient?.mobile && <span>Mobile <b>{order.patient.mobile}</b></span>}
                 <span>Reg. <b>{fmtDT(order.bill.createdAt)}</b></span>
-                <span className="rd-pill pending">{mode.pill}</span>
               </div>
-              <div className="rd-test-title">
-                <strong>{testOf(test).testName}</strong>
-                <span>Department: <b>{testOf(test).category || '—'}</b></span>
-                <span>Specimen: <b>{testOf(test).sampleType || '—'}</b></span>
-                <span>Barcode: <b>{test.barcode}</b>{test.accessionNo ? <> · Accession <b>{test.accessionNo}</b></> : null}</span>
-              </div>
-              {test.grossing?.description && <p className="rd-gross"><b>Gross:</b> {test.grossing.description}</p>}
-              <div className="rd-table-wrap">
-                <table className="rd-table">
-                  <thead><tr><th>S.No.</th><th>Parameter</th><th>Result</th><th>Unit</th><th>Biological Reference Range</th><th>Flag</th></tr></thead>
-                  <tbody>
-                    {paramsOf(test).map((p, i) => {
-                      const v = values[test.id]?.[p.id] ?? '';
-                      const flag = flagOf(v, p);
-                      return (
-                        <tr key={p.id} className={flag ? 'abn' : ''}>
-                          <td>{i + 1}.</td>
-                          <td><b>{p.parameterName}</b>{p.method ? <small className="cell-sub"> · {p.method}</small> : null}</td>
-                          <td>
-                            {editing ? (
-                              p.isInterpretation
-                                ? <textarea rows={2} value={v} onChange={(e) => setValues((x) => ({ ...x, [test.id]: { ...x[test.id], [p.id]: e.target.value } }))} />
-                                : <input value={v} inputMode="decimal" onChange={(e) => setValues((x) => ({ ...x, [test.id]: { ...x[test.id], [p.id]: e.target.value } }))} />
-                            ) : <b className={flag ? 'rd-abn' : ''}>{hasValue(v) ? v : '—'}</b>}
-                          </td>
-                          <td>{p.unit || ''}</td>
-                          <td>{rangeText(p)}</td>
-                          <td>{flag && <span className={`rd-flag ${flag}`}>{flag}</span>}</td>
-                        </tr>
-                      );
-                    })}
-                    {paramsOf(test).length === 0 && <tr><td colSpan={6} className="cell-sub">This test has no parameters.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-              <label className="rd-remarks"><span>Remarks</span>
-                {test.remarksBig
-                  ? <p className="cell-sub">This test has table-style remarks - open the Full editor to change them.</p>
-                  : <textarea rows={3} placeholder="Enter remarks (if any)…" value={remarks[test.id] || ''} readOnly={!editing}
-                      onChange={(e) => setRemarks((r) => ({ ...r, [test.id]: e.target.value }))} />}
-              </label>
-              <div className="rd-actions">
-                <button type="button" className="secondary" disabled={testIdx === 0} onClick={() => setTestIdx((i) => i - 1)}>‹ Previous Test</button>
-                <button type="button" className="secondary" disabled={testIdx >= order.samples.length - 1} onClick={() => setTestIdx((i) => i + 1)}>Next Test ›</button>
-                <span style={{ flex: 1 }} />
-                {editing ? (
-                  <>
-                    <button type="button" className="secondary" onClick={() => setFullEditor(order)}>Full editor</button>
-                    <button type="button" className="rd-save" disabled={busy} onClick={() => run(async () => { await saveOne(test); return 'Results saved'; })}>💾 Save</button>
-                    <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => submit([test]))}>✓ Submit</button>
-                  </>
-                ) : (
-                  <>
-                    {test.workflowSteps?.length > 0 && <button type="button" className="rd-reject" disabled={busy} onClick={() => reject(test)}>✕ Reject</button>}
-                    <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => approve([test]))}>
-                      ✓ {stage === 'DOCTOR_APPROVAL' ? 'Approve & Release' : 'Verify'}
-                    </button>
-                  </>
-                )}
-              </div>
+              {picked.map((s) => (
+                <div key={s.id} className="rd-test-block">
+                  <div className="rd-test-title">
+                    <strong>{testOf(s).testName}</strong>
+                    <span>{testOf(s).category || '—'}</span>
+                    <span>Specimen <b>{testOf(s).sampleType || '—'}</b></span>
+                    <span>Barcode <b>{s.barcode}</b>{s.accessionNo ? <> · Accession <b>{s.accessionNo}</b></> : null}</span>
+                  </div>
+                  {s.grossing?.description && <p className="rd-gross"><b>Gross:</b> {s.grossing.description}</p>}
+                  <div className="rd-table-wrap">
+                    <table className="rd-table">
+                      <thead>
+                        <tr><th>#</th><th>Parameter</th><th>Result</th><th>Unit</th><th>Normal Range</th><th>Method</th><th>Flag</th><th>Previous</th><th>Delta</th></tr>
+                      </thead>
+                      <tbody>
+                        {paramsOf(s).map((p, i) => {
+                          const v = values[s.id]?.[p.id] ?? '';
+                          const flag = flagOf(v, p);
+                          const prev = previous[p.id];
+                          const d = p.isInterpretation ? null : deltaOf(v, prev?.value);
+                          return (
+                            <tr key={p.id} className={flag ? 'abn' : ''}>
+                              <td>{i + 1}</td>
+                              <td><b>{p.parameterName}</b></td>
+                              <td>
+                                {editing ? (
+                                  p.isInterpretation
+                                    ? <textarea rows={2} value={v} onChange={(e) => setValue(s.id, p.id, e.target.value)} />
+                                    : <input value={v} inputMode="decimal" onChange={(e) => setValue(s.id, p.id, e.target.value)} />
+                                ) : <b className={flag ? 'rd-abn' : ''}>{hasValue(v) ? v : '—'}</b>}
+                              </td>
+                              <td>{p.unit || ''}</td>
+                              <td>{p.isInterpretation ? '' : rangeText(p)}</td>
+                              <td className="cell-sub">{p.method || '—'}</td>
+                              <td>{flag && <span className={`rd-flag ${flag}`}>{flag}</span>}</td>
+                              <td>{prev && !p.isInterpretation ? <span className={prev.isAbnormal ? 'rd-abn' : ''}>{prev.value}<small className="cell-sub"> {fmtD(prev.visitedAt || prev.date)}</small></span> : <span className="cell-sub">—</span>}</td>
+                              <td>{d ? <span className={`rd-delta${d.up ? ' up' : ''}${d.down ? ' down' : ''}`} title={d.pct ? `${d.pct} from the previous result` : undefined}>{d.up ? '▲' : d.down ? '▼' : '='} {d.text}</span> : <span className="cell-sub">—</span>}</td>
+                            </tr>
+                          );
+                        })}
+                        {paramsOf(s).length === 0 && <tr><td colSpan={9} className="cell-sub">This test has no parameters.</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="rd-test-foot">
+                    {s.remarksBig
+                      ? <p className="cell-sub">Table-style remarks - use the Full editor to change them.</p>
+                      : <textarea rows={1} placeholder="Remarks (if any)…" value={remarks[s.id] || ''} readOnly={!editing}
+                          onChange={(e) => setRemarks((r) => ({ ...r, [s.id]: e.target.value }))} />}
+                    {editing ? (
+                      <>
+                        <button type="button" className="rd-save" disabled={busy} onClick={() => run(async () => { await saveOne(s); return `${testOf(s).testName}: results saved`; })}>💾 Save</button>
+                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => submit([s]))}>✓ Submit</button>
+                      </>
+                    ) : (
+                      <>
+                        {s.workflowSteps?.length > 0 && <button type="button" className="rd-reject" disabled={busy} onClick={() => reject(s)}>✕ Reject</button>}
+                        <button type="button" className="rd-verify" disabled={busy} onClick={() => run(() => approve([s]))}>✓ {stage === 'DOCTOR_APPROVAL' ? 'Approve & Release' : 'Verify'}</button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
             </>
           )}
         </section>
       </div>
-      {fullEditor && (
-        <ReviewResults group={fullEditor} onClose={() => setFullEditor(null)}
-          onSaved={(info) => { setFullEditor(null); setMessage(info?.notice || 'Results saved'); load(); }} />
+      {win === 'history' && order && <HistoryWindow order={order} tests={picked} previous={previous} values={values} onClose={() => setWin(null)} />}
+      {win === 'preview' && order && <PreviewWindow order={order} tests={picked} values={values} remarks={remarks} onClose={() => setWin(null)} />}
+      {win === 'editor' && order && (
+        <ReviewResults group={order} onClose={() => setWin(null)}
+          onSaved={(info) => { setWin(null); setMessage(info?.notice || 'Results saved'); load(); }} />
       )}
     </div>
   );

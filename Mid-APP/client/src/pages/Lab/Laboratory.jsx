@@ -178,9 +178,6 @@ export default function Laboratory() {
 
   return (
     <div>
-      <p className="lab-page-crumbs">Home<span>›</span>Laboratory<span>›</span>{current.key === 'ALL' ? 'Worklist' : current.label}</p>
-      <h2 className="lab-page-title">Laboratory Worklist</h2>
-      <p className="lab-page-sub">Tests in the laboratory, from sample collection to report approval.</p>
       {tabs.length > 1 && (
         <div className="lab-step-tabs" role="tablist">
           {tabs.map((t) => (
