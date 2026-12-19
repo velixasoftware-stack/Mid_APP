@@ -20,11 +20,12 @@ export default function BarcodeReceive() {
   const inputRef = useRef(null);
 
   async function load() {
-    const { data } = await api.get('/lab/samples', { params: { status: 'COLLECTED' } });
+    // Everything waiting at Barcode Receive: the standard flow's collected samples and workflow tests at this step.
+    const { data } = await api.get('/lab/samples', { params: { stage: 'BARCODE_RECEIVE' } });
     setPending(data.filter((s) => s.BillItem?.status !== 'CANCELLED'));
   }
   useEffect(() => {
-    api.get('/billing-settings').then((r) => setEnabled(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => setEnabled(false));
+    api.get('/billing-settings').then((r) => setEnabled(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive) || (r.data.workflowStepsInUse || []).includes('BARCODE_RECEIVE'))).catch(() => setEnabled(false));
     load();
   }, []);
 

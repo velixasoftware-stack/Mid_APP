@@ -44,7 +44,9 @@ const BUILTIN_SALES_ROLE_SCREENS = {
 // client-side roles have their screen access configurable at all (ADMIN
 // always sees everything, by design - it's the role doing the configuring).
 // 'order-settings' is not a menu item: it lets a role change the Orders screen's settings (cancel/refund, discounts, GST, barcode receive).
-const ALL_SCREEN_KEYS = ['masters', 'payors', 'tickets', 'billing', 'orders', 'lab', 'reports', 'report-branding', 'payor-invoices', 'test-parameters', 'pending-tests', 'doctor-commission', 'barcode-receive', 'order-settings'];
+const ALL_SCREEN_KEYS = ['masters', 'payors', 'tickets', 'billing', 'orders', 'lab', 'reports', 'report-branding', 'payor-invoices', 'test-parameters', 'pending-tests', 'doctor-commission', 'barcode-receive', 'order-settings',
+  // Test-group workflow step screens (see utils/workflow.js).
+  'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'];
 const CONFIGURABLE_ROLES = [ROLES.FRONT_OFFICE, ROLES.LAB_USER, ROLES.MANAGER, ROLES.MASTER_MANAGER];
 
 // Built-in fallback used the moment a role has no RoleScreenDefault row yet
@@ -52,8 +54,8 @@ const CONFIGURABLE_ROLES = [ROLES.FRONT_OFFICE, ROLES.LAB_USER, ROLES.MANAGER, R
 // Mirrors the screens each role could already reach before this became configurable.
 const BUILTIN_ROLE_SCREEN_DEFAULTS = {
   FRONT_OFFICE: ['billing', 'orders', 'pending-tests'],
-  LAB_USER: ['lab', 'pending-tests', 'barcode-receive'],
-  MANAGER: ['reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission', 'order-settings'],
+  LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
+  MANAGER: ['wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission', 'order-settings'],
   MASTER_MANAGER: ['masters', 'payors'],
 };
 

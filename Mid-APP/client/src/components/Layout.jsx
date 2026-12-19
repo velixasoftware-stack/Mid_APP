@@ -14,6 +14,13 @@ export const SCREEN_CATALOG = [
   { key: 'orders', to: '/app/orders', label: 'Orders', icon: 'orders', group: 'Front Office' },
   { key: 'lab', to: '/app/lab', label: 'Laboratory', icon: 'lab', group: 'Laboratory' },
   { key: 'barcode-receive', to: '/app/barcode-receive', label: 'Barcode Received', icon: 'lab', group: 'Laboratory' },
+  // Test-group workflow step screens - shown when a workflow uses the step (see Workflow Configuration).
+  { key: 'wf-collection', to: '/app/wf/collection', label: 'Sample Collection', icon: 'lab', group: 'Workflow', step: 'COLLECTION' },
+  { key: 'wf-accession', to: '/app/wf/accession', label: 'Accession', icon: 'invoice', group: 'Workflow', step: 'ACCESSION' },
+  { key: 'wf-grossing', to: '/app/wf/grossing', label: 'Grossing', icon: 'edit', group: 'Workflow', step: 'GROSSING' },
+  { key: 'wf-result-entry', to: '/app/wf/result-entry', label: 'Result Entry', icon: 'orders', group: 'Workflow', step: 'RESULT_ENTRY' },
+  { key: 'wf-quality-review', to: '/app/wf/quality-review', label: 'Quality Review', icon: 'check', group: 'Workflow', step: 'QUALITY_REVIEW' },
+  { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL' },
   { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Lab Tests', icon: 'clock', group: 'Laboratory' },
   { key: 'reports', to: '/app/reports', label: 'Reports', icon: 'reports', group: 'Manager' },
   { key: 'report-branding', to: '/app/report-branding', label: 'Report Branding', icon: 'branding', group: 'Manager' },
@@ -34,11 +41,12 @@ const EXTRA_NAV = [
   { key: 'masters', to: '/app/test-removal', label: 'Test Removal', icon: 'close', group: 'Admin' },
   { adminOnly: true, to: '/app/locations', label: 'Locations', icon: 'pin', group: 'Admin' },
   { adminOnly: true, to: '/app/processing-locations', label: 'Test Processing Locations', icon: 'lab', group: 'Admin' },
+  { adminOnly: true, to: '/app/workflow-config', label: 'Workflow Configuration', icon: 'branding', group: 'Admin' },
   { adminOnly: true, to: '/app/users', label: 'Users', icon: 'team', group: 'Admin' },
   { adminOnly: true, to: '/app/roles', label: 'Roles & Screens', icon: 'branding', group: 'Admin' },
 ];
 
-const NAV_GROUP_ORDER = ['Front Office', 'Laboratory', 'Manager', 'Admin', 'General'];
+const NAV_GROUP_ORDER = ['Front Office', 'Laboratory', 'Workflow', 'Manager', 'Admin', 'General'];
 
 /** "Front Office" -> "front-office", so each group can carry its own accent color in CSS. */
 function groupSlug(label) {
@@ -138,8 +146,8 @@ const SearchGlyph = () => (
 // The built-in roles' default screens (the server's own copy decides access).
 export const DEFAULT_ROLE_SCREENS = {
   FRONT_OFFICE: ['billing', 'orders', 'pending-tests'],
-  LAB_USER: ['lab', 'pending-tests', 'barcode-receive'],
-  MANAGER: ['reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
+  LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
+  MANAGER: ['wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
   MASTER_MANAGER: ['masters', 'payors'],
 };
 
@@ -181,6 +189,7 @@ export function ChiefAdminLayout() {
               <div className="nav-group-label">Administration</div>
               <NavLink to="/chief-admin/clients/new"><Icon name="building" size={17} /><span>Create Client</span></NavLink>
               <NavLink to="/chief-admin/masters"><Icon name="masters" size={17} /><span>Test Master</span></NavLink>
+              <NavLink to="/chief-admin/workflow"><Icon name="branding" size={17} /><span>Workflow Configuration</span></NavLink>
               <NavLink to="/chief-admin/patient-titles"><Icon name="user" size={17} /><span>Patient Titles</span></NavLink>
               <NavLink to="/chief-admin/test-removal"><Icon name="close" size={17} /><span>Test Removal</span></NavLink>
               <NavLink to="/chief-admin/removed-parameters"><Icon name="masters" size={17} /><span>Removed Parameters</span></NavLink>
@@ -255,7 +264,11 @@ export function AppLayout() {
   const [roleScreens, setRoleScreens] = useState(DEFAULT_ROLE_SCREENS);
   // Barcode Received is in the menu only for a lab that uses that step.
   const [needReceive, setNeedReceive] = useState(!!auth?.client?.requireBarcodeReceive);
-  const links = getNavLinks(auth?.user).filter((l) => l.key !== 'barcode-receive' || needReceive);
+  // Workflow step screens show only for steps a test-group workflow uses.
+  const [stepsInUse, setStepsInUse] = useState([]);
+  const links = getNavLinks(auth?.user)
+    .filter((l) => l.key !== 'barcode-receive' || needReceive || stepsInUse.includes('BARCODE_RECEIVE'))
+    .filter((l) => !l.step || stepsInUse.includes(l.step));
   // Collapsed = icons only; remembered on this computer.
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('vl_nav_collapsed') === '1');
   const [menuQuery, setMenuQuery] = useState('');
@@ -308,7 +321,7 @@ export function AppLayout() {
     // Re-read this user's own screens: a role may have changed since login.
     api.get('/role-screens/mine').then((r) => setMyScreens(r.data)).catch(() => {});
     const loadReceive = () => api.get('/billing-settings')
-      .then((r) => setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => {});
+      .then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setStepsInUse(r.data.workflowStepsInUse || []); }).catch(() => {});
     loadReceive();
     // Orders > Settings turned the Barcode Received step on/off: update the menu now.
     window.addEventListener('vl-settings-changed', loadReceive);

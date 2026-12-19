@@ -2,6 +2,7 @@ const multer = require('multer');
 const { runWithActor, getCurrentActor } = require('../utils/auditContext');
 const testCtrl = require('../controllers/testMaster.controller');
 const titleCtrl = require('../controllers/patientTitle.controller');
+const workflowCtrl = require('../controllers/workflow.controller');
 
 // The Tests & Parameters sheet can be large: 50 MB, and the audit context is
 // re-entered after multer so uploaded rows are stamped with who uploaded them.
@@ -32,6 +33,10 @@ function addTestMasterRoutes(router) {
   router.put('/tests/:id', testCtrl.updateTest);
   // NABL / accreditation per test (a lab's own Test Master only).
   router.get('/accreditation-logos', testCtrl.listLabAccreditationLogos);
+  // Workflow Configuration per test group (lab Admin, or Chief Admin for a lab).
+  router.get('/workflows', workflowCtrl.listWorkflows);
+  router.put('/workflows', workflowCtrl.saveWorkflow);
+  router.post('/workflows/reset', workflowCtrl.resetWorkflow);
   router.put('/tests/:id/accreditation', testCtrl.setTestAccreditation);
   router.get('/tests/:id/usage', testCtrl.testUsage);
   router.delete('/tests/:id', testCtrl.deleteTest);

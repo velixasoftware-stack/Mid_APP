@@ -94,6 +94,14 @@ async function start() {
     // Accreditation logo fixed on each report at release (NABL etc.).
     'ALTER TABLE report ADD COLUMN IF NOT EXISTS "accreditationLogoName" VARCHAR(255)',
     'ALTER TABLE report ADD COLUMN IF NOT EXISTS "accreditationLogoPath" VARCHAR(255)',
+    // Test-group workflows: each sample's steps and current step; Accession / Grossing details.
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "workflowSteps" JSONB',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "currentStep" VARCHAR(30)',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "accessionNo" VARCHAR(40)',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS accession JSONB',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS grossing JSONB',
+    'CREATE UNIQUE INDEX IF NOT EXISTS sample_client_accession_no ON sample ("clientId", "accessionNo") WHERE "accessionNo" IS NOT NULL',
+    'CREATE INDEX IF NOT EXISTS sample_current_step ON sample ("clientId", "currentStep")',
     // Test-wise processing location (multi-location labs); older samples are processed where collected.
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "processingLocationId" INTEGER REFERENCES client_location(id) ON DELETE SET NULL',
     'UPDATE sample SET "processingLocationId" = "locationId" WHERE "processingLocationId" IS NULL AND "locationId" IS NOT NULL',

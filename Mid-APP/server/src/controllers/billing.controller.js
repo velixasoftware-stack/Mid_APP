@@ -1,9 +1,33 @@
 const { Op } = require('sequelize');
 const {
-  sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient,
+  sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient, ClientWorkflow,
   ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation,
 } = require('../models');
 const { locationWhere, sessionLocationId, applyLocationPrices, processingLocationsFor, barcodeReceiveRequired } = require('../utils/location');
+const { workflowFor, startFields, nextStep } = require('../utils/workflow');
+
+/**
+ * A new sample's workflow fields. A barcode typed at billing means the sample
+ * was collected right then, so a workflow starting with Sample Collection moves on.
+ */
+function wfStart(workflow, collectedAtBilling) {
+  const fields = startFields(workflow);
+  if (fields.currentStep === 'COLLECTION' && collectedAtBilling) fields.currentStep = nextStep(fields.workflowSteps, 'COLLECTION');
+  return fields;
+}
+
+/** testId -> its test group's workflow (null for the original flow). */
+async function workflowStartsFor(clientId, testIds, transaction) {
+  const tests = testIds.length ? await TestMaster.findAll({ where: { id: testIds }, attributes: ['id', 'category'], transaction }) : [];
+  const byGroup = new Map();
+  const out = new Map();
+  for (const t of tests) {
+    const key = (t.category || '').trim().toLowerCase();
+    if (!byGroup.has(key)) byGroup.set(key, await workflowFor(clientId, t.category, transaction)); // eslint-disable-line no-await-in-loop
+    out.set(t.id, byGroup.get(key));
+  }
+  return (testId) => out.get(Number(testId)) || null;
+}
 const { findOrCreatePatient } = require('./patient.controller');
 const { findOrCreateDoctor } = require('./referralDoctor.controller');
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
@@ -308,6 +332,7 @@ async function createBill(req, res) {
       // without a barcode typed in at billing.
       const autoBarcodes = await nextBarcodes(clientId, lines.filter((l) => !barcodes?.[l.testId]?.toString().trim()).length, t);
       const processedAt = await processingLocationsFor(clientId, lines.map((l) => l.testId), locationId, t);
+      const workflowOf = await workflowStartsFor(clientId, lines.map((l) => l.testId), t);
       for (const line of lines) {
         const billItem = await BillItem.create({
           billId: bill.id, testId: line.testId, price: line.price, originalPrice: line.originalPrice, packageId: line.packageId,
@@ -323,6 +348,7 @@ async function createBill(req, res) {
           // the Pending Collection queue waiting for a separate Collect step.
           status: manualBarcode ? 'COLLECTED' : 'PENDING_COLLECTION',
           collectedAt: manualBarcode ? new Date() : null,
+          ...wfStart(workflowOf(line.testId), !!manualBarcode),
         }, { transaction: t });
 
         await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
@@ -397,8 +423,10 @@ async function addBillItem(req, res) {
     }, { transaction: t });
 
     const processedAt = await processingLocationsFor(clientId, [testId], bill.locationId, t);
+    const workflowOf = await workflowStartsFor(clientId, [testId], t);
     const sample = await Sample.create({
       clientId, billItemId: billItem.id, locationId: bill.locationId, processingLocationId: processedAt(testId), barcode: (await nextBarcodes(clientId, 1, t))[0], status: 'PENDING_COLLECTION',
+      ...wfStart(workflowOf(testId), false),
     }, { transaction: t });
     await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
 
@@ -782,6 +810,8 @@ async function billingSettingsJson(client) {
     requireBarcodeReceive: client.requireBarcodeReceive,
     // Tests routed to processing locations make the Barcode Received step mandatory.
     barcodeReceiveActive: await barcodeReceiveRequired(client.id),
+    // Steps any test-group workflow uses - the menu shows those step screens.
+    workflowStepsInUse: [...new Set((await ClientWorkflow.findAll({ where: { clientId: client.id }, attributes: ['steps'] })).flatMap((w) => w.steps || []))],
   };
 }
 

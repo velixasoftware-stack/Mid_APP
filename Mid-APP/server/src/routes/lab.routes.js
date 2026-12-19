@@ -4,7 +4,7 @@ const { requireScreen, requireClientAdmin } = require('../middleware/role.middle
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
 const labCtrl = require('../controllers/lab.controller');
 
-router.use(authenticate, requireActiveSubscription, requireScreen('lab', 'barcode-receive'));
+router.use(authenticate, requireActiveSubscription, requireScreen('lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'));
 
 router.get('/samples', labCtrl.listSamples);
 router.get('/samples/:id', labCtrl.getSample);
@@ -14,6 +14,10 @@ router.post('/receive', labCtrl.receiveSamples);
 router.get('/label-config', require('../controllers/labIntegration.controller').labelConfigForLab);
 router.post('/samples/:id/results', labCtrl.enterResults);
 router.post('/samples/:id/verify', labCtrl.verifySample);
+// Test-group workflow steps (each also checks the step's own screen).
+router.post('/samples/:id/accession', labCtrl.accessionSample);
+router.post('/samples/:id/grossing', labCtrl.grossSample);
+router.post('/samples/:id/send-back', labCtrl.sendBackSample);
 router.post('/samples/:id/release', labCtrl.releaseSample);
 router.put('/samples/:id/revoke', labCtrl.revokeReport);
 router.put('/bills/:billId/revoke', labCtrl.revokeReports);

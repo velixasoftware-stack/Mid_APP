@@ -291,6 +291,17 @@ const ClientUserLocation = sequelize.define('ClientUserLocation', {
   locationId: { type: DataTypes.INTEGER, primaryKey: true },
 }, { tableName: 'client_user_location', timestamps: false });
 
+// A lab's workflow for one test group: its steps, in order (utils/workflow.js).
+const ClientWorkflow = sequelize.define('ClientWorkflow', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  groupKey: { type: DataTypes.STRING, allowNull: false }, // lower-cased test group name; '' = tests with no group
+  groupName: { type: DataTypes.STRING },
+  steps: { type: DataTypes.JSONB, allowNull: false },
+  accessionPrefix: { type: DataTypes.STRING(10) },
+  ...AUDIT_FIELDS,
+}, { tableName: 'client_workflow', indexes: [{ unique: true, fields: ['clientId', 'groupKey'] }] });
+
 // A lab's accreditation logos (NABL, CAP ...), shown on reports of accredited
 // tests while active and inside the valid dates. Never deleted - switched off.
 const AccreditationLogo = sequelize.define('AccreditationLogo', {
@@ -950,6 +961,14 @@ const Sample = sequelize.define('Sample', {
   // bill was made / sample collected; after collection the sample goes to
   // this location's Barcode Received and lab screens.
   processingLocationId: { type: DataTypes.INTEGER },
+  // Test-group workflow (see utils/workflow.js): the steps this sample goes
+  // through, fixed at billing, and the step it is at. Null = original flow.
+  workflowSteps: { type: DataTypes.JSONB },
+  currentStep: { type: DataTypes.STRING(30) },
+  // Accession / Grossing steps (histopathology etc.), printed on the report.
+  accessionNo: { type: DataTypes.STRING(40) },
+  accession: { type: DataTypes.JSONB }, // { containers, condition, notes, at, by }
+  grossing: { type: DataTypes.JSONB }, // { description, pieces, cassettes, sizeWeight, at, by }
   ...AUDIT_FIELDS,
 }, { tableName: 'sample' });
 
@@ -1274,6 +1293,7 @@ module.exports = {
   ClientTestProcessingLocation,
   AccreditationLogo,
   ClientTestAccreditation,
+  ClientWorkflow,
   ClientLocationTestPrice,
   TestGroup,
   StoredFile,

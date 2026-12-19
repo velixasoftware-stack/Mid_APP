@@ -40,12 +40,32 @@ const CARD_ACTION_LABEL = {
   review: 'Enter Results',
   release: 'Release Report',
   report: 'View Report',
+  'goto:ACCESSION': 'Go to Accession',
+  'goto:GROSSING': 'Go to Grossing',
+  'goto:QUALITY_REVIEW': 'Go to Quality Review',
+};
+
+// Every step a sample can be at, in workflow order (the server sends each sample's stage).
+const STAGE_ORDER = ['COLLECTION', 'ACCESSION', 'BARCODE_RECEIVE', 'GROSSING', 'RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL', 'COMPLETED'];
+const STAGE_ACTION = {
+  COLLECTION: 'collect', ACCESSION: 'goto:ACCESSION', BARCODE_RECEIVE: 'receive', GROSSING: 'goto:GROSSING',
+  RESULT_ENTRY: 'review', QUALITY_REVIEW: 'goto:QUALITY_REVIEW', DOCTOR_APPROVAL: 'release', COMPLETED: 'report',
+};
+// Step screens (Workflow menu) by stage.
+export const STAGE_PATH = {
+  COLLECTION: 'collection', ACCESSION: 'accession', GROSSING: 'grossing',
+  RESULT_ENTRY: 'result-entry', QUALITY_REVIEW: 'quality-review', DOCTOR_APPROVAL: 'doctor-approval',
 };
 
 // The card view's single bulk action button - derived from the earliest
 // pending stage present among a bill's (currently visible) tests, so a mixed
 // group always surfaces its next actionable step.
 function cardActionFor(group, needReceive = false) {
+  // With workflow samples on the order, its earliest step decides the action.
+  if (group.samples.some((s) => s.workflowSteps?.length)) {
+    const at = STAGE_ORDER.find((st) => group.samples.some((s) => s.stage === st && s.status !== 'CANCELLED'));
+    if (at) return STAGE_ACTION[at];
+  }
   const statuses = new Set(group.samples.map((s) => s.status));
   if (statuses.has('PENDING_COLLECTION')) return 'collect';
   if (needReceive && statuses.has('COLLECTED')) return 'receive';
@@ -306,6 +326,8 @@ export default function Laboratory() {
       setConfirmRelease(toRelease);
     } else if (kind === 'report') {
       navigate(`/app/report/${group.billId}`);
+    } else if (kind.startsWith('goto:')) {
+      navigate(`/app/wf/${STAGE_PATH[kind.slice(5)]}`);
     } else {
       openReview(billGroupsById.get(group.billId) || group);
     }

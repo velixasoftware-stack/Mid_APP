@@ -28,7 +28,9 @@ import Roles from './pages/Admin/Roles';
 import Users from './pages/Admin/Users';
 import Locations from './pages/Admin/Locations';
 import ProcessingLocations from './pages/Admin/ProcessingLocations';
-import { ChiefTestMaster, ChiefPatientTitles, ChiefTestRemoval } from './pages/ChiefAdmin/MasterScope';
+import { ChiefTestMaster, ChiefPatientTitles, ChiefTestRemoval, ChiefWorkflow } from './pages/ChiefAdmin/MasterScope';
+import WorkflowConfig from './pages/Admin/WorkflowConfig';
+import StageWorklist from './pages/Lab/StageWorklist';
 import TestMaster from './pages/Admin/TestMaster';
 import PatientTitles from './pages/Admin/PatientTitles';
 import TestRemoval from './pages/Admin/TestRemoval';
@@ -66,6 +68,7 @@ export default function App() {
         <Route path="clients/new" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ClientCreate /></ProtectedRoute>} />
         <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="masters" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefTestMaster /></ProtectedRoute>} />
+        <Route path="workflow" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN']}><ChiefWorkflow /></ProtectedRoute>} />
         <Route path="patient-titles" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefPatientTitles /></ProtectedRoute>} />
         <Route path="test-removal" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><ChiefTestRemoval /></ProtectedRoute>} />
         <Route path="removed-parameters" element={<ProtectedRoute type="CHIEF_ADMIN" roles={['ADMIN', 'MARKETING', 'MARKETING_LEAD']}><RemovedParameters /></ProtectedRoute>} />
@@ -101,6 +104,14 @@ export default function App() {
         <Route path="billing/print/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><BillPrint /></ProtectedRoute>} />
         <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab']}><Laboratory /></ProtectedRoute>} />
         <Route path="barcode-receive" element={<ProtectedRoute type="CLIENT_USER" screens={['barcode-receive','lab']}><BarcodeReceive /></ProtectedRoute>} />
+        {/* Test-group workflow step screens */}
+        <Route path="wf/collection" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-collection','lab']}><StageWorklist stage="COLLECTION" /></ProtectedRoute>} />
+        <Route path="wf/accession" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-accession']}><StageWorklist stage="ACCESSION" /></ProtectedRoute>} />
+        <Route path="wf/grossing" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-grossing']}><StageWorklist stage="GROSSING" /></ProtectedRoute>} />
+        <Route path="wf/result-entry" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-result-entry','lab']}><StageWorklist stage="RESULT_ENTRY" /></ProtectedRoute>} />
+        <Route path="wf/quality-review" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-quality-review']}><StageWorklist stage="QUALITY_REVIEW" /></ProtectedRoute>} />
+        <Route path="wf/doctor-approval" element={<ProtectedRoute type="CLIENT_USER" screens={['wf-doctor-approval']}><StageWorklist stage="DOCTOR_APPROVAL" /></ProtectedRoute>} />
+        <Route path="workflow-config" element={<ProtectedRoute type="CLIENT_USER" adminOnly><WorkflowConfig /></ProtectedRoute>} />
         <Route path="pending-tests" element={<ProtectedRoute type="CLIENT_USER" screens={['pending-tests']}><PendingTests /></ProtectedRoute>} />
         <Route path="report/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['lab','billing','orders','reports','pending-tests']}><LabReport /></ProtectedRoute>} />
         <Route path="reports" element={<ProtectedRoute type="CLIENT_USER" screens={['reports']}><Reports /></ProtectedRoute>} />

@@ -11,6 +11,38 @@ const { sendEmail, sendWhatsApp } = require('../utils/notify');
 const { queueReportReadyIfComplete } = require('../utils/clientNotify');
 const { buildReportPdf } = require('../utils/reportPdf');
 const { accreditationAtRelease } = require('../utils/accreditation');
+const {
+  STEP_LABEL, STEP_SCREEN, nextStep, stageOf, workflowFor,
+} = require('../utils/workflow');
+
+// ---- Test-group workflows (utils/workflow.js) ----
+const isWorkflow = (s) => Array.isArray(s.workflowSteps) && s.workflowSteps.length > 0;
+const stepName = (step) => STEP_LABEL[step] || 'Completed';
+
+/**
+ * Whether this user may do a workflow step: ADMIN, or a role with that step's
+ * screen. Collection, Barcode Receive and Result Entry are also allowed from
+ * the Laboratory screen, as before.
+ */
+async function canDoStep(req, step) {
+  const { screensForUser } = require('./roleScreen.controller'); // eslint-disable-line global-require
+  if (!req.user.screenAccess) req.user.screenAccess = await screensForUser(req.user);
+  const { isAdmin, screens } = req.user.screenAccess;
+  if (isAdmin) return true;
+  const keys = [STEP_SCREEN[step]];
+  if (['COLLECTION', 'BARCODE_RECEIVE', 'RESULT_ENTRY'].includes(step)) keys.push('lab');
+  return keys.some((k) => screens.includes(k));
+}
+
+/** Refuses a workflow action on a sample not at `step` (or a user without its screen). Returns a message or null. */
+async function workflowBlock(req, sample, step) {
+  if (!isWorkflow(sample)) return null;
+  if (sample.currentStep !== step) {
+    return `This test is at ${stepName(sample.currentStep)} now, not ${stepName(step)}`;
+  }
+  if (!(await canDoStep(req, step))) return `You do not have the ${stepName(step)} screen`;
+  return null;
+}
 const { sortParameters, sortResultsByParameter } = require('../utils/parameterOrder');
 const { getCurrentActor } = require('../utils/auditContext');
 const { fastingPostLunchConflict } = require('../utils/testType');
@@ -114,12 +146,15 @@ async function withResolvedRanges(sampleJson, hidden, { rangesAttached = false }
 async function listSamples(req, res) {
   const { clientId } = req.user;
   const { status } = req.query;
+  const wantStage = req.query.stage ? String(req.query.stage) : null; // a workflow step's own screen
   // Not collected yet: the billing location's. Collected: the processing location's.
-  const stage = !status ? 'both' : status === 'PENDING_COLLECTION' ? 'collection' : 'processing';
+  const stage = wantStage ? (wantStage === 'COLLECTION' ? 'collection' : 'both') : !status ? 'both' : status === 'PENDING_COLLECTION' ? 'collection' : 'processing';
   const where = { clientId, ...sampleLocationWhere(req, stage) };
   if (status) where.status = status;
 
-  const samples = await Sample.findAll({ where, include: buildSampleIncludes(clientId), order: [['createdAt', 'DESC']] });
+  const needReceive = await barcodeReceiveRequired(clientId);
+  let samples = await Sample.findAll({ where, include: buildSampleIncludes(clientId), order: [['createdAt', 'DESC']] });
+  if (wantStage) samples = samples.filter((s) => stageOf(s, needReceive) === wantStage && s.BillItem?.status !== 'CANCELLED');
   const hidden = await hiddenParameterKeys(clientId);
   // Every sample's parameters get their ranges from ONE lookup (a few queries
   // in total), not one lookup per sample - each lookup is a round trip to the
@@ -130,7 +165,10 @@ async function listSamples(req, res) {
   const withRanges = await Promise.all(jsons.map((j) => withResolvedRanges(j, hidden, { rangesAttached: true })));
   // canRevoke: released and still inside the revoke window - the lab screen
   // offers Revoke only for these (the server re-checks on revoke anyway).
-  for (const s of withRanges) s.canRevoke = !revokeBlockReason(s);
+  for (const s of withRanges) {
+    s.canRevoke = !revokeBlockReason(s);
+    s.stage = stageOf(s, needReceive); // the step it is at (workflow or original flow)
+  }
   // Multi-location labs: where each sample was collected and where it is processed.
   const locations = await ClientLocation.findAll({ where: { clientId }, attributes: ['id', 'name'] });
   if (locations.length > 1) {
@@ -159,8 +197,13 @@ async function collectSample(req, res) {
   if (sample.status !== 'PENDING_COLLECTION') {
     return res.status(400).json({ message: `Sample already ${sample.status}` });
   }
+  const blocked = await workflowBlock(req, sample, 'COLLECTION');
+  if (blocked) return res.status(400).json({ message: blocked });
 
-  await sample.update({ status: 'COLLECTED', collectedAt: new Date(), collectedBy: getCurrentActor() });
+  await sample.update({
+    status: 'COLLECTED', collectedAt: new Date(), collectedBy: getCurrentActor(),
+    ...(isWorkflow(sample) ? { currentStep: nextStep(sample.workflowSteps, 'COLLECTION') } : {}),
+  });
   return res.json(sample);
 }
 
@@ -184,11 +227,21 @@ async function collectSamples(req, res) {
   }
   const conflict = fastingPostLunchConflict(samples.map((s) => s.BillItem.TestMaster));
   if (conflict) return res.status(400).json({ message: conflict });
+  for (const s of samples) {
+    const blocked = await workflowBlock(req, s, 'COLLECTION'); // eslint-disable-line no-await-in-loop
+    if (blocked) return res.status(400).json({ message: `${s.BillItem.TestMaster?.testName}: ${blocked}` });
+  }
 
-  await Sample.update(
-    { status: 'COLLECTED', collectedAt: new Date(), collectedBy: getCurrentActor() },
-    { where: { id: ids, clientId, status: 'PENDING_COLLECTION' } },
-  );
+  const legacyIds = samples.filter((s) => !isWorkflow(s)).map((s) => s.id);
+  if (legacyIds.length) {
+    await Sample.update(
+      { status: 'COLLECTED', collectedAt: new Date(), collectedBy: getCurrentActor() },
+      { where: { id: legacyIds, clientId, status: 'PENDING_COLLECTION' } },
+    );
+  }
+  for (const s of samples.filter(isWorkflow)) {
+    await s.update({ status: 'COLLECTED', collectedAt: new Date(), collectedBy: getCurrentActor(), currentStep: nextStep(s.workflowSteps, 'COLLECTION') }); // eslint-disable-line no-await-in-loop
+  }
   return res.json({ collected: ids.length });
 }
 
@@ -216,15 +269,25 @@ async function receiveSamples(req, res) {
   const actor = getCurrentActor();
   const results = [];
   const toReceive = [];
+  const wfReceive = [];
   for (const s of samples) {
     const info = { id: s.id, barcode: s.barcode, testName: s.BillItem?.TestMaster?.testName, billNo: s.BillItem?.Bill?.billNo, patientName: s.BillItem?.Bill?.Patient?.name };
     if (s.BillItem?.status === 'CANCELLED' || s.status === 'CANCELLED') results.push({ ...info, ok: false, message: 'Test was cancelled' });
-    else if (s.status === 'PENDING_COLLECTION') results.push({ ...info, ok: false, message: 'Not collected yet - collect it first' });
+    else if (isWorkflow(s)) {
+      // A workflow sample is received only at its Barcode Receive step.
+      if (s.currentStep === 'BARCODE_RECEIVE') { wfReceive.push(s); results.push({ ...info, ok: true, message: 'Received' }); } else {
+        const done = s.workflowSteps.indexOf(s.currentStep) > s.workflowSteps.indexOf('BARCODE_RECEIVE') || !s.currentStep;
+        results.push({ ...info, ok: false, already: done && s.workflowSteps.includes('BARCODE_RECEIVE'), message: s.workflowSteps.includes('BARCODE_RECEIVE') ? (done ? 'Already received' : `At ${stepName(s.currentStep)} first`) : 'Its workflow has no Barcode Receive step' });
+      }
+    } else if (s.status === 'PENDING_COLLECTION') results.push({ ...info, ok: false, message: 'Not collected yet - collect it first' });
     else if (s.status !== 'COLLECTED') results.push({ ...info, ok: false, already: true, message: 'Already received' });
     else { toReceive.push(s.id); results.push({ ...info, ok: true, message: 'Received' }); }
   }
   if (toReceive.length) {
     await Sample.update({ status: 'RECEIVED', receivedAt: now, receivedBy: actor }, { where: { id: toReceive, clientId, status: 'COLLECTED' } });
+  }
+  for (const s of wfReceive) {
+    await s.update({ status: s.status === 'PENDING_COLLECTION' || s.status === 'COLLECTED' ? 'RECEIVED' : s.status, receivedAt: now, receivedBy: actor, currentStep: nextStep(s.workflowSteps, 'BARCODE_RECEIVE') }); // eslint-disable-line no-await-in-loop
   }
   const found = new Set(samples.map((s) => s.barcode));
   for (const b of barcodes) if (!found.has(b)) results.push({ barcode: b, ok: false, message: 'No sample with this barcode' });
@@ -264,6 +327,16 @@ async function enterResults(req, res) {
     include: [Report, { model: BillItem, include: [{ model: Bill, include: [Patient] }] }],
   });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (isWorkflow(sample)) {
+    // Workflow: results are entered (or corrected) only at the Result Entry step.
+    const blocked = await workflowBlock(req, sample, 'RESULT_ENTRY');
+    if (blocked) {
+      const after = sample.workflowSteps.indexOf(sample.currentStep) > sample.workflowSteps.indexOf('RESULT_ENTRY');
+      return res.status(400).json({ message: after ? `${blocked}. Use Send Back to correct results.` : blocked });
+    }
+    await saveSampleResults(sample, clientId, results, { remarks, remarksBig });
+    return res.json({ message: 'Results saved' });
+  }
   // A client using the Barcode Received step enters results only once the
   // sample was received at the lab; otherwise straight after collection.
   const requireBarcodeReceive = await barcodeReceiveRequired(clientId);
@@ -340,6 +413,23 @@ async function verifySample(req, res) {
   if (sample.status !== 'RESULT_ENTERED') {
     return res.status(400).json({ message: 'Results must be entered before verification' });
   }
+  if (isWorkflow(sample)) {
+    // At Result Entry this submits the results to the next step; at Quality Review it approves them.
+    const step = sample.currentStep;
+    if (step !== 'RESULT_ENTRY' && step !== 'QUALITY_REVIEW') {
+      return res.status(400).json({ message: `This test is at ${stepName(step)} now` });
+    }
+    const blocked = await workflowBlock(req, sample, step);
+    if (blocked) return res.status(400).json({ message: blocked });
+    const next = nextStep(sample.workflowSteps, step);
+    if (next === 'QUALITY_REVIEW') {
+      await sample.update({ currentStep: next });
+      return res.json({ message: 'Sent to Quality Review', currentStep: next });
+    }
+    await sample.update({ status: 'VERIFIED', currentStep: next });
+    await sample.Report.update({ status: 'VERIFIED', verifiedAt: new Date(), verifiedBy: getCurrentActor() });
+    return res.json({ message: step === 'QUALITY_REVIEW' ? 'Quality Review done - sent to Doctor Approval' : 'Sent to Doctor Approval', currentStep: next });
+  }
 
   await sample.update({ status: 'VERIFIED' });
   await sample.Report.update({ status: 'VERIFIED', verifiedAt: new Date(), verifiedBy: getCurrentActor() });
@@ -354,6 +444,10 @@ async function releaseSample(req, res) {
     include: [Report, { model: BillItem, include: [Bill] }],
   });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (isWorkflow(sample)) {
+    const blocked = await workflowBlock(req, sample, 'DOCTOR_APPROVAL');
+    if (blocked) return res.status(400).json({ message: blocked });
+  }
   if (sample.status !== 'VERIFIED') {
     return res.status(400).json({ message: 'Sample must be verified before release' });
   }
@@ -364,7 +458,7 @@ async function releaseSample(req, res) {
     });
   }
 
-  await sample.update({ status: 'RELEASED' });
+  await sample.update({ status: 'RELEASED', ...(isWorkflow(sample) ? { currentStep: null } : {}) });
   // The accreditation logo (NABL etc.) valid today is fixed on this report now.
   const accreditation = await accreditationAtRelease(clientId, sample.BillItem?.testId);
   await sample.Report.update({
@@ -389,7 +483,7 @@ async function revokeReport(req, res) {
   const blocked = revokeBlockReason(sample);
   if (blocked) return res.status(400).json({ message: blocked });
 
-  await sample.update({ status: 'VERIFIED' });
+  await sample.update({ status: 'VERIFIED', ...(isWorkflow(sample) ? { currentStep: 'DOCTOR_APPROVAL' } : {}) });
   await sample.Report.update({ status: 'REVOKED', revokedAt: new Date(), revokedReason: reason.trim(), revokedBy: getCurrentActor() });
   return res.json({ message: 'Report revoked' });
 }
@@ -430,7 +524,7 @@ async function revokeReports(req, res) {
   const actor = getCurrentActor();
   await sequelize.transaction(async (transaction) => {
     for (const s of samples) {
-      await s.update({ status: 'VERIFIED' }, { transaction });
+      await s.update({ status: 'VERIFIED', ...(isWorkflow(s) ? { currentStep: 'DOCTOR_APPROVAL' } : {}) }, { transaction });
       await s.Report.update({ status: 'REVOKED', revokedAt: new Date(), revokedReason: reason, revokedBy: actor }, { transaction });
     }
   });
@@ -525,6 +619,8 @@ async function buildBillReport(bill) {
     barcode: s.barcode,
     collectedAt: s.collectedAt,
     releasedAt: s.Report.releasedAt,
+    accessionNo: s.accessionNo || null,
+    grossing: s.grossing?.description ? { description: s.grossing.description, pieces: s.grossing.pieces, cassettes: s.grossing.cassettes, sizeWeight: s.grossing.sizeWeight } : null,
     // Fixed at release: the accreditation logo this test was approved under (or none).
     accreditationLogoName: s.Report.accreditationLogoName || null,
     accreditationLogoPath: s.Report.accreditationLogoPath || null,
@@ -973,7 +1069,89 @@ async function getBillTrendReport(req, res) {
   });
 }
 
+// POST /api/lab/samples/:id/send-back  { reason }
+// Quality Review / Doctor Approval returns a test to Result Entry for correction.
+async function sendBackSample(req, res) {
+  const { clientId } = req.user;
+  const sample = await Sample.findOne({ where: { id: req.params.id, clientId }, include: [Report] });
+  if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (!isWorkflow(sample) || !['QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(sample.currentStep)) {
+    return res.status(400).json({ message: 'Only a test at Quality Review or Doctor Approval can be sent back' });
+  }
+  const blocked = await workflowBlock(req, sample, sample.currentStep);
+  if (blocked) return res.status(400).json({ message: blocked });
+  const reason = String(req.body.reason || '').trim();
+  if (!reason) return res.status(400).json({ message: 'Give a reason for sending it back' });
+  await sample.update({ status: 'RESULT_ENTERED', currentStep: 'RESULT_ENTRY', remarks: sample.remarks });
+  await sample.Report.update({ status: 'PENDING', verifiedAt: null, verifiedBy: null });
+  console.log(`Sample ${sample.id} sent back to Result Entry by ${getCurrentActor()}: ${reason}`);
+  return res.json({ message: 'Sent back to Result Entry', currentStep: 'RESULT_ENTRY' });
+}
+
+const clip = (v, n) => { const t = String(v ?? '').trim(); return t ? t.slice(0, n) : null; };
+const istYear = () => new Date(Date.now() + 330 * 60000).getUTCFullYear();
+
+// POST /api/lab/samples/:id/accession  { containers, condition, notes }
+// Gives the specimen its accession number (e.g. HP-2026-00001, per group prefix).
+async function accessionSample(req, res) {
+  const { clientId } = req.user;
+  const sample = await Sample.findOne({ where: { id: req.params.id, clientId }, include: [{ model: BillItem, include: [TestMaster] }] });
+  if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (!isWorkflow(sample)) return res.status(400).json({ message: 'This test has no Accession step' });
+  const blocked = await workflowBlock(req, sample, 'ACCESSION');
+  if (blocked) return res.status(400).json({ message: blocked });
+  const containers = req.body.containers === '' || req.body.containers == null ? null : Number(req.body.containers);
+  if (containers !== null && (!Number.isInteger(containers) || containers < 0 || containers > 99)) {
+    return res.status(400).json({ message: 'Containers must be a whole number' });
+  }
+  const wf = await workflowFor(clientId, sample.BillItem?.TestMaster?.category);
+  const prefix = `${(wf?.accessionPrefix || 'AC').toUpperCase()}-${istYear()}-`;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const last = await Sample.findOne({
+      where: { clientId, accessionNo: { [Op.like]: `${prefix}%` } }, order: [['accessionNo', 'DESC']], attributes: ['accessionNo'],
+    }); // eslint-disable-line no-await-in-loop
+    const n = last ? Number(String(last.accessionNo).slice(prefix.length)) + 1 : 1;
+    const accessionNo = `${prefix}${String(n).padStart(5, '0')}`;
+    try {
+      await sample.update({ // eslint-disable-line no-await-in-loop
+        accessionNo,
+        accession: { containers, condition: clip(req.body.condition, 120), notes: clip(req.body.notes, 1000), at: new Date(), by: getCurrentActor() },
+        ...(sample.status === 'PENDING_COLLECTION' ? { status: 'COLLECTED', collectedAt: new Date(), collectedBy: getCurrentActor() } : {}),
+        currentStep: nextStep(sample.workflowSteps, 'ACCESSION'),
+      });
+      return res.json({ message: `Accessioned as ${accessionNo}`, accessionNo, currentStep: sample.currentStep });
+    } catch (err) {
+      if (err.name !== 'SequelizeUniqueConstraintError') throw err; // another accession took that number - try the next
+    }
+  }
+  return res.status(409).json({ message: 'Could not give an accession number - please try again' });
+}
+
+// POST /api/lab/samples/:id/grossing  { description, pieces, cassettes, sizeWeight }
+async function grossSample(req, res) {
+  const { clientId } = req.user;
+  const sample = await Sample.findOne({ where: { id: req.params.id, clientId } });
+  if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (!isWorkflow(sample)) return res.status(400).json({ message: 'This test has no Grossing step' });
+  const blocked = await workflowBlock(req, sample, 'GROSSING');
+  if (blocked) return res.status(400).json({ message: blocked });
+  const description = clip(req.body.description, 5000);
+  if (!description) return res.status(400).json({ message: 'Enter the gross (macroscopic) description' });
+  const num = (v) => (v === '' || v == null ? null : Number(v));
+  const pieces = num(req.body.pieces);
+  const cassettes = num(req.body.cassettes);
+  if ([pieces, cassettes].some((v) => v !== null && (!Number.isInteger(v) || v < 0 || v > 999))) {
+    return res.status(400).json({ message: 'Pieces and cassettes must be whole numbers' });
+  }
+  await sample.update({
+    grossing: { description, pieces, cassettes, sizeWeight: clip(req.body.sizeWeight, 120), at: new Date(), by: getCurrentActor() },
+    currentStep: nextStep(sample.workflowSteps, 'GROSSING'),
+  });
+  return res.json({ message: 'Grossing saved', currentStep: sample.currentStep });
+}
+
 module.exports = {
+  sendBackSample, accessionSample, grossSample,
   listSamples, getSample, collectSample, collectSamples, receiveSamples, enterResults, verifySample, releaseSample, revokeReport, revokeReports, getBillReport, getPublicReport, getBillTrendReport, shareReport,
   getPreviousResults, getPendingTests,
   getPublicReportPdf, buildBillReport,

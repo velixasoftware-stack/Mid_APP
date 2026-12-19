@@ -3,6 +3,7 @@ import api from '../../api/client';
 import TestMaster from '../Admin/TestMaster';
 import PatientTitles from '../Admin/PatientTitles';
 import TestRemoval from '../Admin/TestRemoval';
+import WorkflowConfig from '../Admin/WorkflowConfig';
 
 const SCOPE_KEY = 'vl_master_scope';
 
@@ -51,6 +52,38 @@ function MasterScope({ title, render }) {
       </div>
       {/* key: a fresh screen (fresh data) whenever the scope changes */}
       <div key={base}>{render({ base, central })}</div>
+    </div>
+  );
+}
+
+/** Chief Admin's Workflow Configuration: one lab at a time (no central workflow). */
+export function ChiefWorkflow() {
+  const [labs, setLabs] = useState([]);
+  const [labId, setLabId] = useState(() => {
+    const s = sessionStorage.getItem(SCOPE_KEY);
+    return s && s !== 'central' ? s : '';
+  });
+  useEffect(() => {
+    api.get('/clients').then((r) => {
+      const list = r.data.clients || [];
+      setLabs(list);
+      setLabId((cur) => cur || (list[0] ? String(list[0].id) : ''));
+    }).catch(() => setLabs([]));
+  }, []);
+  function pick(v) { setLabId(v); sessionStorage.setItem(SCOPE_KEY, v); }
+  return (
+    <div>
+      <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        <strong style={{ fontSize: 15 }}>Workflow Configuration</strong>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
+          <span style={{ fontWeight: 600, fontSize: 13 }}>Lab</span>
+          <select value={labId} onChange={(e) => pick(e.target.value)} style={{ minWidth: 260 }}>
+            {labs.map((l) => <option key={l.id} value={String(l.id)}>{l.clientName}{l.subdomain ? ` (${l.subdomain})` : ''}</option>)}
+          </select>
+        </label>
+        <span className="cell-sub">The lab's Admin can also change it in their own login.</span>
+      </div>
+      {labId && <WorkflowConfig key={labId} base={`/admin/masters/labs/${labId}`} />}
     </div>
   );
 }

@@ -176,6 +176,19 @@ async function buildReportPdf(report) {
       // Title + head + first row stay together.
       ensure(21 + 16 + 18);
       testTitle(titleOf(t), false);
+      // Workflow steps (histopathology etc.): accession number and gross description.
+      if (t.accessionNo) {
+        doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text(`Accession No: ${t.accessionNo}`, SIDE, y + 1, { width: tw });
+        y = doc.y + 3;
+      }
+      if (t.grossing?.description) {
+        const extra = [t.grossing.pieces != null && `Pieces: ${t.grossing.pieces}`, t.grossing.cassettes != null && `Cassettes: ${t.grossing.cassettes}`, t.grossing.sizeWeight && `Size/Weight: ${t.grossing.sizeWeight}`].filter(Boolean).join(' · ');
+        const body = extra ? `${t.grossing.description}\n${extra}` : t.grossing.description;
+        ensure(textHeight(body, 'Helvetica', 9, tw) + 16);
+        doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text('Gross Description', SIDE, y + 2, { width: tw });
+        doc.fillColor(DARK).font('Helvetica').fontSize(9).text(body, SIDE, doc.y + 1, { width: tw });
+        y = doc.y + 6;
+      }
       if (rows.length) tableHead();
       for (const p of rows) {
         const cells = [p.parameterName, String(p.value), rangeWithUnit(p), p.method || '—'];

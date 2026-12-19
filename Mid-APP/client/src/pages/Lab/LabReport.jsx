@@ -224,6 +224,25 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
   const numericParams = t.parameters.filter((p) => !p.isInterpretation && hasValue(p));
   const interpretationParams = t.parameters.filter((p) => p.isInterpretation && hasValue(p));
   units.push({ key: `t${testIdx}`, kind: 'title', testIdx, title: t.displayTitle || t.testName });
+  // Workflow steps (histopathology etc.): accession number and gross description.
+  if (t.accessionNo || t.grossing?.description) {
+    const g = t.grossing || {};
+    const grossExtra = [g.pieces != null && `Pieces: ${g.pieces}`, g.cassettes != null && `Cassettes: ${g.cassettes}`, g.sizeWeight && `Size/Weight: ${g.sizeWeight}`].filter(Boolean).join(' · ');
+    units.push({
+      key: `t${testIdx}-wf`, kind: 'block', testIdx,
+      node: (
+        <div>
+          {t.accessionNo && <p className="report-wf-line"><strong>Accession No:</strong> {t.accessionNo}</p>}
+          {t.grossing?.description && (
+            <p className="report-wf-gross">
+              <strong>Gross Description:</strong> {t.grossing.description}
+              {grossExtra && <><br />{grossExtra}</>}
+            </p>
+          )}
+        </div>
+      ),
+    });
+  }
   numericParams.forEach((p) => units.push({
     key: `t${testIdx}-r-${p.parameterName}`, kind: 'row', testIdx,
     node: (
