@@ -2287,3 +2287,13 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
   content: 'PROVISIONAL'; position: absolute; top: 42%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg);
   font-size: 92px; font-weight: 900; letter-spacing: 0.08em; color: rgba(194, 65, 12, 0.07); pointer-events: none; white-space: nowrap;
 }
+.rd-table.rd-fixed { table-layout: fixed; }
+.rd-table.rd-fixed td, .rd-table.rd-fixed th { overflow: hidden; text-overflow: ellipsis; }
+.rd-table.rd-fixed td:nth-child(2) { white-space: normal; }
+.rd-table.rd-fixed td input { width: 100%; max-width: 110px; }
+.rd-table.rd-fixed { min-width: 0; }
+.rd-table.rd-fixed th { white-space: normal; line-height: 1.2; }
+.rd-table.rd-fixed td { white-space: normal; word-break: break-word; }
+.rd-list { align-content: start; }
+.rd-table.rd-fixed th { overflow: visible; text-overflow: clip; word-break: normal; overflow-wrap: anywhere; font-size: 11.5px; padding-left: 5px; padding-right: 5px; }
+.rd-table.rd-fixed td { padding-left: 5px; padding-right: 5px; }

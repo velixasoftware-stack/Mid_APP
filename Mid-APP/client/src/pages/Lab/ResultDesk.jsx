@@ -319,7 +319,7 @@ export default function ResultDesk({ stage }) {
                 <span>Order <b>{order.billNo}</b></span>
                 <span>Reg. <b>{fmtDT(order.bill.createdAt)}</b></span>
               </div>
-              {picked.map((s) => (
+              {picked.map((s, ti) => (
                 <div key={s.id} className="rd-test-block">
                   <div className="rd-test-title">
                     <strong>{testOf(s).testName}</strong>
@@ -329,10 +329,17 @@ export default function ResultDesk({ stage }) {
                   </div>
                   {s.grossing?.description && <p className="rd-gross"><b>Gross:</b> {s.grossing.description}</p>}
                   <div className="rd-table-wrap">
-                    <table className="rd-table">
-                      <thead>
-                        <tr><th>#</th><th>Parameter</th><th>Result</th><th>Unit</th><th>Normal Range</th><th>Method</th><th>Flag</th><th>Previous</th><th>Delta</th></tr>
-                      </thead>
+                    <table className="rd-table rd-fixed">
+                      {/* Same column widths in every test's table, so one header row (on the first test) lines up for all. */}
+                      <colgroup>
+                        <col style={{ width: '5%' }} /><col style={{ width: '19%' }} /><col style={{ width: '13%' }} /><col style={{ width: '8%' }} />
+                        <col style={{ width: '14%' }} /><col style={{ width: '11%' }} /><col style={{ width: '7%' }} /><col style={{ width: '12%' }} /><col style={{ width: '11%' }} />
+                      </colgroup>
+                      {ti === 0 && (
+                        <thead>
+                          <tr><th>#</th><th>Parameter</th><th>Result</th><th>Unit</th><th>Normal Range</th><th>Method</th><th>Flag</th><th>Previous</th><th>Delta</th></tr>
+                        </thead>
+                      )}
                       <tbody>
                         {paramsOf(s).map((p, i) => {
                           const v = values[s.id]?.[p.id] ?? '';
