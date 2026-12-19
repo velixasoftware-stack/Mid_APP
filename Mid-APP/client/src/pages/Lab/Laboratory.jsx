@@ -166,7 +166,7 @@ export default function Laboratory() {
   const mine = new Set(auth?.user?.screens || []);
   const can = (key) => isAdmin || mine.has(key);
   const tabs = [];
-  if (can('lab')) tabs.push({ key: 'ALL', label: 'All Tests' });
+  if (can('lab')) tabs.push({ key: 'ALL', label: 'All Patients' });
   for (const t of STEP_TABS) {
     // Result Entry and Doctor Approval exist in every lab (the standard flow's results and release).
     const used = t.always || info.stepsInUse.includes(t.key) || (t.key === 'BARCODE_RECEIVE' && info.needReceive);
@@ -225,7 +225,9 @@ function LabAllTests() {
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const [fromDate, setFromDate] = useState(() => daysAgoISO(3));
   const [toDate, setToDate] = useState(() => todayISO());
-  const [viewMode, setViewMode] = useState('cards'); // cards | list
+  // grid: one row per patient · list ("Details"): one row per test · cards. Remembered on this computer.
+  const [viewMode, setViewModeState] = useState(() => localStorage.getItem('vl_lab_view') || 'cards');
+  const setViewMode = (v) => { setViewModeState(v); localStorage.setItem('vl_lab_view', v); };
   const [expandedCards, setExpandedCards] = useState(() => new Set()); // billIds whose per-test status list is open
   const [reviewGroup, setReviewGroup] = useState(null); // bill group open in the full-screen Review Results panel
   const [reviewFocusId, setReviewFocusId] = useState(null); // which test within it starts focused
@@ -488,31 +490,60 @@ function LabAllTests() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select value={viewMode} onChange={(e) => setViewMode(e.target.value)}>
+          <select value={viewMode} onChange={(e) => setViewMode(e.target.value)} aria-label="View">
+            <option value="grid">Grid</option>
+            <option value="list">Details</option>
             <option value="cards">Cards</option>
-            <option value="list">List</option>
           </select>
         </div>
       </div>
 
-      <div className="status-tabs compact" style={{ marginBottom: 8 }}>
-        {STATUS_TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`status-tab ${statusFilter === t.key ? 'active' : ''}`}
-            onClick={() => setStatusFilter(t.key)}
-          >
-            {t.label}<span className="tab-count">{tabCounts[t.key] ?? 0}</span>
-          </button>
-        ))}
-      </div>
       <StatusLegend showReceived={needReceive} />
       {error && <p className="error-text">{error}</p>}
       {notice && (
         <div className="lab-notice" role="status">
           <span>⚠ {notice}</span>
           <button type="button" aria-label="Dismiss" onClick={() => setNotice('')}>×</button>
+        </div>
+      )}
+
+      {viewMode === 'grid' && (
+        <div className="card orders-card">
+          <table className="orders-table lab-grid-table">
+            <thead>
+              <tr><th>Patient</th><th>Order</th><th>Tests</th><th>Progress</th><th>Last updated</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              {visibleGroups.map((g) => {
+                const actionKind = cardActionFor(g, needReceive);
+                const live = g.samples.filter((x) => x.status !== 'CANCELLED');
+                const done = live.filter((x) => x.status === 'RELEASED').length;
+                const last = g.samples.reduce((m, x) => (!m || new Date(x.updatedAt) > new Date(m.updatedAt) ? x : m), null);
+                return (
+                  <tr key={g.billId}>
+                    <td>
+                      <div className="cell-main">{g.patient?.name}</div>
+                      <div className="cell-sub">{g.patient?.umr} · {g.patient?.gender || '—'} · {formatAge(g.patient?.age, g.patient?.ageUnit)}</div>
+                    </td>
+                    <td><span className="lab-row-id">{g.billNo}</span></td>
+                    <td className="lab-grid-tests">{g.samples.map((x) => <span key={x.id} className={`lab-grid-test st-${x.status}`} title={x.status}>{x.BillItem?.TestMaster?.testName}</span>)}</td>
+                    <td>
+                      <div className="lab-grid-progress"><span style={{ width: `${live.length ? Math.round((done / live.length) * 100) : 0}%` }} /></div>
+                      <div className="cell-sub">{done}/{live.length} released</div>
+                    </td>
+                    <td className="cell-sub">{formatDateTime(last?.updatedAt)}</td>
+                    <td>
+                      <div className="row-actions">
+                        <button type="button" className="secondary" title="View bill report" onClick={() => navigate(`/app/report/${g.billId}`)}>Report</button>
+                        <button type="button" disabled={busy} onClick={() => runCardAction(g)}>{CARD_ACTION_LABEL[actionKind]}</button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {visibleGroups.length === 0 && <tr><td colSpan={6}>No patients.</td></tr>}
+            </tbody>
+          </table>
         </div>
       )}
 
