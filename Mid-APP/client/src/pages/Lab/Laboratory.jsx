@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import StageWorklist from './StageWorklist';
+import ResultDesk from './ResultDesk';
 import BarcodeReceive from './BarcodeReceive';
 import api from '../../api/client';
 import { getLabelConfig, printLabels } from '../../utils/labelPrint';
@@ -145,9 +146,9 @@ const STEP_TABS = [
   { key: 'ACCESSION', label: 'Accession', screen: 'wf-accession' },
   { key: 'BARCODE_RECEIVE', label: 'Barcode Receive', screen: 'barcode-receive', alsoLab: true },
   { key: 'GROSSING', label: 'Grossing', screen: 'wf-grossing' },
-  { key: 'RESULT_ENTRY', label: 'Result Entry', screen: 'wf-result-entry', alsoLab: true },
+  { key: 'RESULT_ENTRY', label: 'Result Entry', screen: 'wf-result-entry', alsoLab: true, always: true },
   { key: 'QUALITY_REVIEW', label: 'Quality Review', screen: 'wf-quality-review' },
-  { key: 'DOCTOR_APPROVAL', label: 'Doctor Approval', screen: 'wf-doctor-approval' },
+  { key: 'DOCTOR_APPROVAL', label: 'Doctor Approval', screen: 'wf-doctor-approval', alsoLab: true, always: true },
 ];
 
 export default function Laboratory() {
@@ -167,7 +168,8 @@ export default function Laboratory() {
   const tabs = [];
   if (can('lab')) tabs.push({ key: 'ALL', label: 'All Tests' });
   for (const t of STEP_TABS) {
-    const used = info.stepsInUse.includes(t.key) || (t.key === 'BARCODE_RECEIVE' && info.needReceive);
+    // Result Entry and Doctor Approval exist in every lab (the standard flow's results and release).
+    const used = t.always || info.stepsInUse.includes(t.key) || (t.key === 'BARCODE_RECEIVE' && info.needReceive);
     if (used && (can(t.screen) || (t.alsoLab && can('lab')))) tabs.push(t);
   }
   const asked = params.get('step');
@@ -192,7 +194,8 @@ export default function Laboratory() {
       )}
       {current.key === 'ALL' && <LabAllTests />}
       {current.key === 'BARCODE_RECEIVE' && <BarcodeReceive />}
-      {current.key !== 'ALL' && current.key !== 'BARCODE_RECEIVE' && <StageWorklist key={current.key} stage={current.key} />}
+      {['RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(current.key) && <ResultDesk key={current.key} stage={current.key} />}
+      {['COLLECTION', 'ACCESSION', 'GROSSING'].includes(current.key) && <StageWorklist key={current.key} stage={current.key} />}
     </div>
   );
 }
