@@ -480,7 +480,7 @@ export default function ClientDetail() {
           </label>
           <button type="submit">Save Changes</button>
         </form>
-        {saveMessage && <p style={{ color: '#166534' }}>{saveMessage}</p>}
+        {saveMessage && <p style={{ color: '#115e59' }}>{saveMessage}</p>}
         {error && <p className="error-text">{error}</p>}
         <p>
           Lab address: <a href={labUrl(client.subdomain)} target="_blank" rel="noreferrer">{labUrl(client.subdomain)}</a>
@@ -526,7 +526,7 @@ export default function ClientDetail() {
             {subscriptions.length === 0 && <tr><td colSpan={isAdmin ? 7 : 6}>No subscription cycles yet.</td></tr>}
           </tbody>
         </table>
-        {subMessage && <p style={{ color: '#166534' }}>{subMessage}</p>}
+        {subMessage && <p style={{ color: '#115e59' }}>{subMessage}</p>}
         {subError && <p className="error-text">{subError}</p>}
 
         {isAdmin && (<>
@@ -556,7 +556,7 @@ export default function ClientDetail() {
           </label>
           <button type="submit" disabled={manualPaymentSaving}>{manualPaymentSaving ? 'Recording…' : 'Record Payment'}</button>
         </form>
-        {manualPaymentMessage && <p style={{ color: '#166534' }}>{manualPaymentMessage}</p>}
+        {manualPaymentMessage && <p style={{ color: '#115e59' }}>{manualPaymentMessage}</p>}
         {manualPaymentError && <p className="error-text">{manualPaymentError}</p>}
 
         <h4 style={{ marginTop: 18 }}>Grant Free Days</h4>
@@ -571,7 +571,7 @@ export default function ClientDetail() {
           </label>
           <button type="submit" disabled={freeDaysSaving}>{freeDaysSaving ? 'Granting…' : 'Grant Free Days'}</button>
         </form>
-        {freeDaysMessage && <p style={{ color: '#166534' }}>{freeDaysMessage}</p>}
+        {freeDaysMessage && <p style={{ color: '#115e59' }}>{freeDaysMessage}</p>}
         {freeDaysError && <p className="error-text">{freeDaysError}</p>}
         </>)}
       </div>
@@ -606,7 +606,7 @@ export default function ClientDetail() {
           <label><span>Address (optional)</span><input value={newLocation.address} onChange={(e) => setNewLocation((f) => ({ ...f, address: e.target.value }))} /></label>
           <button type="submit">Add Location</button>
         </form>
-        {locationMessage && <p style={{ color: '#166534' }}>{locationMessage}</p>}
+        {locationMessage && <p style={{ color: '#115e59' }}>{locationMessage}</p>}
         {locationError && <p className="error-text">{locationError}</p>}
         <table>
           <thead><tr><th>Location</th><th>Address</th><th>Type</th><th>Status</th><th></th></tr></thead>
@@ -693,7 +693,7 @@ export default function ClientDetail() {
           for that role. The client's own ADMIN always has full access and isn't listed.
         </p>
         {roleScreenError && <p className="error-text">{roleScreenError}</p>}
-        {roleScreenMessage && <p style={{ color: '#166534' }}>{roleScreenMessage}</p>}
+        {roleScreenMessage && <p style={{ color: '#115e59' }}>{roleScreenMessage}</p>}
         <table>
           <thead>
             <tr>

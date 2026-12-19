@@ -90,7 +90,7 @@ export default function CopyFromCentral({ base, onClose, onCopied }) {
           </table>
         </div>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
           <button type="button" className="secondary" onClick={onClose}>Close</button>
           <button type="button" onClick={copy} disabled={busy || picked.size === 0}>{busy ? 'Copying…' : `Copy ${picked.size || ''} test${picked.size === 1 ? '' : 's'}`}</button>

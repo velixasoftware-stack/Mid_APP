@@ -86,7 +86,7 @@ export default function Roles() {
             ))}
           </div>
           {error && <p className="error-text">{error}</p>}
-          {message && <p style={{ color: '#166534' }}>{message}</p>}
+          {message && <p style={{ color: '#115e59' }}>{message}</p>}
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="submit" disabled={saving}>{saving ? 'Saving…' : (form.id ? 'Save role' : 'Create role')}</button>
             {form.id && <button type="button" className="secondary" onClick={() => setForm(EMPTY_FORM)}>Cancel</button>}

@@ -386,7 +386,7 @@ export default function FrontDesk() {
           <button type="submit" className="fd-search-btn">Search</button>
           {(patient || searchMessage) && <button type="button" className="secondary fd-search-btn" onClick={resetPatient}>Clear</button>}
         </form>
-        {searchMessage && <p className="fd-search-msg" style={{ color: patient ? '#166534' : '#854d0e' }}>{searchMessage}</p>}
+        {searchMessage && <p className="fd-search-msg" style={{ color: patient ? '#115e59' : '#9a3412' }}>{searchMessage}</p>}
 
         <div className="form-grid fd-patient-grid">
           <label><span>Mobile No *</span>

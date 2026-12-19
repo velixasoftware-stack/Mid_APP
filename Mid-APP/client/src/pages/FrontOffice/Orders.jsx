@@ -315,7 +315,7 @@ export default function Orders() {
                         : 'Off: Collection → Result entry → Verify → Release.'}
                     </div>
                     {!settings.requireBarcodeReceive && settings.barcodeReceiveActive && (
-                      <div style={{ fontSize: 12, color: '#92400e', marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: '#9a3412', marginTop: 2 }}>
                         Still on for now: tests are routed to processing locations (Admin → Test Processing Locations).
                       </div>
                     )}
@@ -410,7 +410,7 @@ export default function Orders() {
                 </form>
               </div>
             ) : <p>Loading…</p>}
-            {settingsMessage && <p style={{ fontSize: 13, color: '#166534' }}>{settingsMessage}</p>}
+            {settingsMessage && <p style={{ fontSize: 13, color: '#115e59' }}>{settingsMessage}</p>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
               <button type="button" onClick={() => setShowSettings(false)}>Close</button>
             </div>

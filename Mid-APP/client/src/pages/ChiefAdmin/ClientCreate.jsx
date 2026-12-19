@@ -121,7 +121,7 @@ export default function ClientCreate() {
         {result.locations?.length > 0 && (
           <p>Locations: {result.locations.map((name, i) => (i === 0 ? `${name} (Main)` : name)).join(', ')}</p>
         )}
-        <div style={{ marginTop: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: 12 }}>
+        <div style={{ marginTop: 12, background: '#f0fdfa', border: '1px solid #99f6e4', borderRadius: 8, padding: 12 }}>
           <strong>Lab address:</strong>{' '}
           <a href={result.url} target="_blank" rel="noreferrer">{result.url}</a>
           <span className="cell-sub"> (local: <a href={localLabUrl(result.client.subdomain)} target="_blank" rel="noreferrer">{localLabUrl(result.client.subdomain)}</a>)</span>
@@ -131,13 +131,13 @@ export default function ClientCreate() {
           </p>
         </div>
         {result.systemUser && (
-          <div style={{ marginTop: 16, background: '#fef9c3', border: '1px solid #fde68a', borderRadius: 8, padding: 12 }}>
+          <div style={{ marginTop: 16, background: '#ffedd5', border: '1px solid #fed7aa', borderRadius: 8, padding: 12 }}>
             <strong>Chief Admin support login:</strong>
             <p style={{ margin: '6px 0 0' }}>
               Username <strong>{result.systemUser.username}</strong> ·
               Password <strong>{result.systemUser.password}</strong>
             </p>
-            <p style={{ margin: '6px 0 0', fontSize: 12, color: '#854d0e' }}>
+            <p style={{ margin: '6px 0 0', fontSize: 12, color: '#9a3412' }}>
               This is the standard Chief Admin support password, the same on every client - nothing to write down.
               It isn't counted as one of this client's billable users. You can also skip typing it entirely via
               "Log In as This Client" on this client's detail page.
@@ -238,7 +238,7 @@ export default function ClientCreate() {
           billed every month, and multiplies exactly for 3/6/12-month advance payments.
         </p>
         {form.isFreeTrial && (
-          <p style={{ fontSize: 13, color: '#166534', marginTop: -8 }}>
+          <p style={{ fontSize: 13, color: '#115e59', marginTop: -8 }}>
             Free Trial is on — the client gets full access from {form.startDate || '…'} through {form.endDate || '…'}
             at no charge. Their next cycle after that will bill the normal monthly amount.
           </p>

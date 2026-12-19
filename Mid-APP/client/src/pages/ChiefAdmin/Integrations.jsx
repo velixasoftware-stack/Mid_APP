@@ -79,7 +79,7 @@ export default function Integrations() {
         <h3>Email (SMTP)</h3>
         <p style={{ fontSize: 13, color: '#64748b' }}>
           Used to email a self-registered client their Client Code and login details.
-          {status.smtpPasswordSet && <strong style={{ color: '#166534' }}> Password is currently configured.</strong>}
+          {status.smtpPasswordSet && <strong style={{ color: '#115e59' }}> Password is currently configured.</strong>}
         </p>
         <form onSubmit={handleSave} className="form-grid" style={{ alignItems: 'end' }}>
           <label><span>SMTP Host</span><input value={form.smtpHost} onChange={(e) => update('smtpHost', e.target.value)} placeholder="smtp.gmail.com" /></label>
@@ -98,7 +98,7 @@ export default function Integrations() {
             Sends mail through Google's Gmail API (OAuth2) instead of plain SMTP — create an OAuth2 Client ID
             in Google Cloud Console (Gmail API enabled) and generate a refresh token for the sending mailbox.
             When configured, Gmail API is used in preference to the SMTP settings above.
-            {status.gmailClientSecretSet && status.gmailRefreshTokenSet && <strong style={{ color: '#166534' }}> Gmail API is currently configured.</strong>}
+            {status.gmailClientSecretSet && status.gmailRefreshTokenSet && <strong style={{ color: '#115e59' }}> Gmail API is currently configured.</strong>}
           </p>
           <label><span>Gmail Client ID</span><input value={form.gmailClientId} onChange={(e) => update('gmailClientId', e.target.value)} placeholder="xxxx.apps.googleusercontent.com" /></label>
           <label><span>Gmail Client Secret</span><input type="password" value={form.gmailClientSecret} onChange={(e) => update('gmailClientSecret', e.target.value)} placeholder={status.gmailClientSecretSet ? '••••••••' : ''} /></label>
@@ -108,7 +108,7 @@ export default function Integrations() {
           <h3 style={{ gridColumn: '1 / -1', marginBottom: 0 }}>WhatsApp (Cloud API)</h3>
           <p style={{ gridColumn: '1 / -1', fontSize: 13, color: '#64748b', margin: 0 }}>
             Used to WhatsApp a self-registered client their Client Code and login details.
-            {status.whatsappAccessTokenSet && <strong style={{ color: '#166534' }}> Access token is currently configured.</strong>}
+            {status.whatsappAccessTokenSet && <strong style={{ color: '#115e59' }}> Access token is currently configured.</strong>}
           </p>
           <label><span>Phone Number ID</span><input value={form.whatsappPhoneNumberId} onChange={(e) => update('whatsappPhoneNumberId', e.target.value)} /></label>
           <label><span>Access Token</span><input type="password" value={form.whatsappAccessToken} onChange={(e) => update('whatsappAccessToken', e.target.value)} placeholder={status.whatsappAccessTokenSet ? '••••••••' : ''} /></label>
@@ -116,7 +116,7 @@ export default function Integrations() {
           <button type="submit">Save Integration Settings</button>
         </form>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
         <p style={{ fontSize: 12, color: '#94a3b8', marginTop: 12 }}>
           Leaving every email/WhatsApp integration blank keeps it in mock mode: confirmations are logged on the
           server instead of actually being sent, so client self-registration keeps working even before you

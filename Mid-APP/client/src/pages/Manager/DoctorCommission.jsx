@@ -146,7 +146,7 @@ function RatesTab() {
         {doctors.length === 0 && <p className="cell-sub">Doctors appear here once they've been entered as Ref. Doctor on a bill.</p>}
       </div>
       {error && <p className="error-text">{error}</p>}
-      {message && <p style={{ color: '#166534' }}>{message}</p>}
+      {message && <p style={{ color: '#115e59' }}>{message}</p>}
 
       {data && (
         <>
@@ -371,7 +371,7 @@ function StatementsTab() {
         <span className="cell-sub" style={{ alignSelf: 'center' }}>Unpaid shown: <strong>{inr(due)}</strong></span>
       </div>
       {error && <p className="error-text">{error}</p>}
-      {message && <p style={{ color: '#166534' }}>{message}</p>}
+      {message && <p style={{ color: '#115e59' }}>{message}</p>}
       <div className="masters-table-wrap">
         <table className="orders-table">
           <thead><tr><th>No</th><th>Doctor</th><th>Period</th><th>Tests</th><th style={{ textAlign: 'right' }}>Commission</th><th>Status</th><th /></tr></thead>

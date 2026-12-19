@@ -74,8 +74,8 @@ export default function Locations() {
                   key={t.value}
                   style={{
                     display: 'flex', alignItems: 'flex-start', gap: 8, padding: '10px 14px', borderRadius: 10, cursor: 'pointer', minWidth: 210,
-                    border: `2px solid ${form.locationType === t.value ? '#2563eb' : '#e2e8f0'}`,
-                    background: form.locationType === t.value ? '#eff6ff' : '#fff', fontWeight: 400,
+                    border: `2px solid ${form.locationType === t.value ? '#4f46e5' : '#e2e8f0'}`,
+                    background: form.locationType === t.value ? '#eef2ff' : '#fff', fontWeight: 400,
                   }}
                 >
                   <input type="radio" name="locationType" value={t.value} checked={form.locationType === t.value} onChange={set('locationType')} style={{ width: 'auto', marginTop: 3 }} />
@@ -96,7 +96,7 @@ export default function Locations() {
             )}
           </div>
           {error && <p className="error-text">{error}</p>}
-          {message && <p style={{ color: '#166534' }}>{message}</p>}
+          {message && <p style={{ color: '#115e59' }}>{message}</p>}
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button type="submit" disabled={saving}>{saving ? 'Saving…' : (form.id ? 'Save location' : 'Create location')}</button>
             {form.id && <button type="button" className="secondary" onClick={() => setForm(EMPTY_FORM)}>Cancel</button>}

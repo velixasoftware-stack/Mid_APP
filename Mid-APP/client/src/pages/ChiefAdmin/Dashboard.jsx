@@ -24,8 +24,8 @@ function StatCard({ icon, color, value, label, onClick, selected }) {
       title={selected ? 'Showing these clients - click to show all' : `Show ${label.toLowerCase()} clients below`}
       style={{
         cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit', width: '100%',
-        border: selected ? '2px solid #2563eb' : '2px solid transparent',
-        boxShadow: selected ? '0 0 0 3px rgba(37, 99, 235, 0.15)' : undefined,
+        border: selected ? '2px solid #4f46e5' : '2px solid transparent',
+        boxShadow: selected ? '0 0 0 3px rgba(79, 70, 229, 0.15)' : undefined,
       }}
     >
       {inner}
@@ -158,7 +158,7 @@ export default function Dashboard() {
                   <td>
                     {c.active === false
                       ? <span className="badge" style={{ background: '#f1f5f9', color: '#64748b' }}>INACTIVE</span>
-                      : <span className="badge" style={{ background: '#dcfce7', color: '#166534' }}>ACTIVE</span>}
+                      : <span className="badge" style={{ background: '#ccfbf1', color: '#115e59' }}>ACTIVE</span>}
                   </td>
                   <td>{c.paidThrough ? new Date(c.paidThrough).toLocaleDateString() : '—'}</td>
                   <td>₹{c.paymentsCollected}</td>

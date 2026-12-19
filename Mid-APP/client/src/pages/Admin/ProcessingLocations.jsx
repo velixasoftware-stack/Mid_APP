@@ -72,12 +72,12 @@ export default function ProcessingLocations() {
           Result Entry. Tests left on <em>Where collected</em> are processed at the location that collected them.
         </p>
         {fewLocations && (
-          <p style={{ margin: '10px 0 0', color: '#92400e' }}>
+          <p style={{ margin: '10px 0 0', color: '#9a3412' }}>
             Your lab has only one location. Add your other locations first in <Link to="/app/locations">Locations</Link>.
           </p>
         )}
         {!fewLocations && data.locations.length === 0 && (
-          <p style={{ margin: '10px 0 0', color: '#92400e' }}>
+          <p style={{ margin: '10px 0 0', color: '#9a3412' }}>
             No location can process tests yet. Set a location&apos;s type to <strong>Processing Location</strong> or <strong>Both</strong> in{' '}
             <Link to="/app/locations">Locations</Link>.
           </p>
@@ -115,7 +115,7 @@ export default function ProcessingLocations() {
           </button>
         </div>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534', margin: '4px 0 8px' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59', margin: '4px 0 8px' }}>{message}</p>}
         <div className="masters-table-wrap">
           <table className="orders-table">
             <thead>
@@ -134,7 +134,7 @@ export default function ProcessingLocations() {
                   <td data-label="Sample">{t.sampleType || '—'}</td>
                   <td data-label="Processing location">
                     <select value={t.locationId || COLLECTED} disabled={busy} onChange={(e) => assign([t.id], e.target.value)}
-                      style={t.locationId ? { borderColor: '#2563eb', background: '#eff6ff', fontWeight: 600 } : undefined}>
+                      style={t.locationId ? { borderColor: '#4f46e5', background: '#eef2ff', fontWeight: 600 } : undefined}>
                       <option value={COLLECTED}>Where collected</option>
                       {data.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                     </select>

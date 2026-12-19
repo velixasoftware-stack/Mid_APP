@@ -5,7 +5,7 @@ import { listPrinters, printLabels } from '../../utils/labelPrint';
 
 const TABS = [['interface', 'Analyzer Interface'], ['labels', 'Barcode Labels'], ['log', 'Interface Log']];
 const FIELD_LABELS = { patientName: 'Patient name', ageGender: 'Age / Gender', umr: 'UMR', testName: 'Test name', billNo: 'Bill no', date: 'Collection date & time', labName: 'Lab name' };
-const LOG_STYLE = { OK: { background: '#dcfce7', color: '#166534' }, PARTIAL: { background: '#fef9c3', color: '#854d0e' }, REJECTED: { background: '#fee2e2', color: '#b91c1c' }, ERROR: { background: '#fee2e2', color: '#b91c1c' } };
+const LOG_STYLE = { OK: { background: '#ccfbf1', color: '#115e59' }, PARTIAL: { background: '#ffedd5', color: '#9a3412' }, REJECTED: { background: '#fae8ff', color: '#a21caf' }, ERROR: { background: '#fae8ff', color: '#a21caf' } };
 
 /**
  * Chief Admin (Admin) / Marketing Lead: a client's two-way analyzer interface
@@ -46,7 +46,7 @@ export default function LabIntegration() {
           />
         </div>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
       </div>
 
       {data && (
@@ -109,7 +109,7 @@ function InterfaceTab({ clientId, data, reload, setMessage, setError }) {
           <button type="button" className="secondary" onClick={genKey}>{data.interface.apiKeyHint ? 'Generate new key' : 'Generate API key'}</button>
         </div>
         {newKey && (
-          <div style={{ marginTop: 10, padding: 10, background: '#fefce8', border: '1px solid #fde68a', borderRadius: 8 }}>
+          <div style={{ marginTop: 10, padding: 10, background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8 }}>
             <div style={{ fontWeight: 600 }}>Copy this key into the middleware now - it won&apos;t be shown again:</div>
             <code style={{ display: 'block', margin: '6px 0', fontSize: 13, overflowWrap: 'anywhere' }}>{newKey}</code>
             <button type="button" className="secondary" onClick={() => navigator.clipboard?.writeText(newKey).then(() => setMessage('API key copied.'))}>Copy</button>

@@ -44,7 +44,7 @@ export default function RoleScreens() {
           role (ask Chief Admin to enable them). The ADMIN role always has full access.
         </p>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
 
         <table>
           <thead>

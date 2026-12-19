@@ -183,7 +183,7 @@ export default function TestRemoval({ base = '/masters', central = false }) {
         )}
 
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
         {skipped.length > 0 && (
           <div style={{ marginBottom: 10 }}>
             <p style={{ fontSize: 13, margin: '0 0 4px' }}>Not deleted (still selected, so you can make them Inactive):</p>

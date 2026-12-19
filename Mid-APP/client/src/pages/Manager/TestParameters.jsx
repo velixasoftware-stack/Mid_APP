@@ -411,7 +411,7 @@ It will no longer appear on result entry. Reports already released keep their va
                       <td><RangeMatrix param={p} /></td>
                       <td>
                         {p.clientId ? <span className="badge PENDING_COLLECTION">Your Parameter</span> : <span className="badge PAID">Universal</span>}
-                        {!p.clientId && p.customizedForClient && <div style={{ fontSize: 11, color: '#b45309', marginTop: 2 }}>Your ranges</div>}
+                        {!p.clientId && p.customizedForClient && <div style={{ fontSize: 11, color: '#c2410c', marginTop: 2 }}>Your ranges</div>}
                       </td>
                       <td>
                         {!p.isInterpretation && (

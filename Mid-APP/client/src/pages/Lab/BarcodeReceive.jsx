@@ -109,10 +109,10 @@ export default function BarcodeReceive() {
             <div className="cell-sub" style={{ marginBottom: 4 }}>This session: <strong>{okCount}</strong> received</div>
             <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8 }}>
               {log.map((l, i) => (
-                <div key={`${l.barcode}-${i}`} style={{ display: 'flex', gap: 10, padding: '6px 10px', borderBottom: '1px solid #f1f5f9', background: l.ok ? '#f0fdf4' : (l.already ? '#f8fafc' : '#fef2f2'), fontSize: 13 }}>
+                <div key={`${l.barcode}-${i}`} style={{ display: 'flex', gap: 10, padding: '6px 10px', borderBottom: '1px solid #f1f5f9', background: l.ok ? '#f0fdfa' : (l.already ? '#f8fafc' : '#fdf4ff'), fontSize: 13 }}>
                   <strong style={{ minWidth: 110 }}>{l.barcode}</strong>
                   <span style={{ flex: 1 }}>{[l.patientName, l.testName, l.billNo && `Bill ${l.billNo}`].filter(Boolean).join(' · ')}</span>
-                  <span style={{ color: l.ok ? '#166534' : (l.already ? '#64748b' : '#b91c1c'), fontWeight: 600 }}>{l.ok ? '✓ ' : ''}{l.message}</span>
+                  <span style={{ color: l.ok ? '#115e59' : (l.already ? '#64748b' : '#a21caf'), fontWeight: 600 }}>{l.ok ? '✓ ' : ''}{l.message}</span>
                 </div>
               ))}
             </div>

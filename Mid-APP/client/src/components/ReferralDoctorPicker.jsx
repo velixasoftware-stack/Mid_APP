@@ -43,7 +43,7 @@ export default function ReferralDoctorPicker({ value, onChange }) {
 
   return (
     <div className="referral-field" ref={boxRef}>
-      <span>Ref. Doctor <span style={{ color: '#dc2626' }}>*</span></span>
+      <span>Ref. Doctor <span style={{ color: '#c026d3' }}>*</span></span>
       <div className="referral-input">
         <span className="referral-input-icon" aria-hidden="true">{typed ? initials(typed) : 'Dr'}</span>
         <input

@@ -157,8 +157,8 @@ export default function Users() {
           </div>
 
           {isDoctor && (
-            <fieldset style={{ border: '1px solid #bfdbfe', background: '#f8fbff', borderRadius: 10, padding: '12px 14px', margin: '14px 0 0' }}>
-              <legend style={{ fontWeight: 700, fontSize: 13, color: '#1d4ed8', padding: '0 6px' }}>Doctor details (printed on reports)</legend>
+            <fieldset style={{ border: '1px solid #c7d2fe', background: '#faf9ff', borderRadius: 10, padding: '12px 14px', margin: '14px 0 0' }}>
+              <legend style={{ fontWeight: 700, fontSize: 13, color: '#4338ca', padding: '0 6px' }}>Doctor details (printed on reports)</legend>
               <div className="form-grid">
                 <label><span>Qualification</span><input value={form.qualification} onChange={set('qualification')} placeholder="e.g. MBBS, MD (Pathology)" /></label>
                 <label><span>Designation</span><input value={form.designation} onChange={set('designation')} placeholder="e.g. Consultant Pathologist" /></label>
@@ -207,7 +207,7 @@ export default function Users() {
             </div>
           </div>
           {error && <p className="error-text">{error}</p>}
-          {message && <p style={{ color: '#166534' }}>{message}</p>}
+          {message && <p style={{ color: '#115e59' }}>{message}</p>}
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="submit" disabled={saving}>{saving ? 'Saving…' : (form.id ? 'Save user' : `Create ${isDoctor ? 'doctor' : 'user'}`)}</button>
             {form.id && <button type="button" className="secondary" onClick={reset}>Cancel</button>}

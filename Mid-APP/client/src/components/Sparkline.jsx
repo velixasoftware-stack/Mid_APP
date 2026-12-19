@@ -25,13 +25,13 @@ export default function Sparkline({ points, width = 140, height = 36, showValues
 
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block', overflow: 'visible' }}>
-      <polyline points={coords.map((c) => c.join(',')).join(' ')} fill="none" stroke="#2563eb" strokeWidth={big ? 2 : 1.5} />
+      <polyline points={coords.map((c) => c.join(',')).join(' ')} fill="none" stroke="#4f46e5" strokeWidth={big ? 2 : 1.5} />
       {coords.map(([x, y], i) => (
         <circle
           key={i}
           cx={x} cy={y}
           r={i === coords.length - 1 ? (big ? 3.5 : 2.5) : (big ? 2.5 : 1.6)}
-          fill={i === coords.length - 1 ? (lastAbnormal ? '#dc2626' : '#16a34a') : '#94a3b8'}
+          fill={i === coords.length - 1 ? (lastAbnormal ? '#c026d3' : '#0d9488') : '#94a3b8'}
         />
       ))}
       {showValues && coords.map(([x, y], i) => (
@@ -41,7 +41,7 @@ export default function Sparkline({ points, width = 140, height = 36, showValues
           textAnchor="middle"
           fontSize="10.5"
           fontWeight={i === coords.length - 1 ? 700 : 600}
-          fill={usable[i].isAbnormal ? '#b91c1c' : '#334155'}
+          fill={usable[i].isAbnormal ? '#a21caf' : '#334155'}
         >
           {usable[i].value}
         </text>

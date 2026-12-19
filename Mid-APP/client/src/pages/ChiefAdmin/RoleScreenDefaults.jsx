@@ -44,7 +44,7 @@ export default function RoleScreenDefaults() {
           itself always has full access and isn't listed — it's the role that does the restricting.
         </p>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
 
         <table>
           <thead>

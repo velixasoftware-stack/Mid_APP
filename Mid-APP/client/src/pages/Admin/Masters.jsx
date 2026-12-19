@@ -40,7 +40,7 @@ function PackageTests({ pkg, priceByTestId }) {
         <span style={{ whiteSpace: 'nowrap' }}>₹{total.toFixed(2)}</span>
       </div>
       {total > 0 && saving !== 0 && (
-        <div style={{ textAlign: 'right', fontSize: 11.5, color: saving > 0 ? '#166534' : '#b45309' }}>
+        <div style={{ textAlign: 'right', fontSize: 11.5, color: saving > 0 ? '#115e59' : '#c2410c' }}>
           {saving > 0 ? `Package saves ₹${saving.toFixed(2)}` : `Package is ₹${(-saving).toFixed(2)} more than the tests`}
         </div>
       )}
@@ -558,7 +558,7 @@ export default function Masters() {
               <thead><tr><th>Code</th><th>Name</th><th>Tests Included (price each, total)</th><th style={{ textAlign: 'right' }}>Package Price</th><th></th></tr></thead>
               <tbody>
                 {packages.filter((p) => matches(p.packageCode, p.packageName, ...(p.TestMasters || []).map((t) => t.testName))).map((p) => (
-                  <tr key={p.id} style={packageForm.id === p.id ? { background: '#eff6ff' } : undefined}>
+                  <tr key={p.id} style={packageForm.id === p.id ? { background: '#eef2ff' } : undefined}>
                     <td style={{ whiteSpace: 'nowrap' }}>{p.packageCode}</td>
                     <td>{p.packageName}</td>
                     <td style={{ minWidth: 260 }}><PackageTests pkg={p} priceByTestId={priceByTestId} /></td>

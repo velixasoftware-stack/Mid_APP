@@ -21,7 +21,7 @@
   align-items: center;
   justify-content: center;
   padding: 32px 24px;
-  background: linear-gradient(160deg, #f7fbff 0%, #e9f1fb 100%);
+  background: linear-gradient(160deg, #faf9ff 0%, #e9f1fb 100%);
 }
 
 /* Blue / green swooshes behind the card */
@@ -33,13 +33,13 @@
 .vl-wave-1 {
   width: 900px; height: 420px;
   right: -260px; bottom: -300px;
-  background: linear-gradient(90deg, #1e4fd8, #2f80ed);
+  background: linear-gradient(90deg, #4338ca, #6366f1);
   transform: rotate(-12deg);
 }
 .vl-wave-2 {
   width: 900px; height: 420px;
   right: -320px; bottom: -280px;
-  background: linear-gradient(90deg, #7ac943, #3fb36b);
+  background: linear-gradient(90deg, #2dd4bf, #14b8a6);
   transform: rotate(-8deg);
   opacity: 0.9;
   z-index: 0;
@@ -58,7 +58,7 @@
 }
 
 .vl-logo { mix-blend-mode: multiply; display: block; height: 70px; margin: 0 auto 14px; }
-.vl-title { text-align: center; color: #0b2a6f; font-size: 26px; font-weight: 700; margin: 0; }
+.vl-title { text-align: center; color: #312e81; font-size: 26px; font-weight: 700; margin: 0; }
 .vl-sub { text-align: center; color: #5b6b85; font-size: 14px; margin: 6px 0 22px; }
 
 .vl-form { display: flex; flex-direction: column; gap: 14px; }
@@ -77,7 +77,7 @@
   color: #6b7a93;
   transition: border-color .15s, box-shadow .15s;
 }
-.vl-input:focus-within { border-color: #2f6bea; box-shadow: 0 0 0 3px rgba(47, 107, 234, .12); }
+.vl-input:focus-within { border-color: #4f46e5; box-shadow: 0 0 0 3px rgba(79, 70, 229, .12); }
 .vl-input input,
 .vl-input select {
   flex: 1;
@@ -107,18 +107,18 @@
 
 .vl-row { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; }
 .vl-remember { display: flex; align-items: center; gap: 8px; color: #1f2d4d; cursor: pointer; margin: 0; font-weight: 400; }
-.vl-remember input { width: 16px; height: 16px; margin: 0; accent-color: #2f6bea; }
+.vl-remember input { width: 16px; height: 16px; margin: 0; accent-color: #4f46e5; }
 .vl-link {
   background: none !important;
   border: none;
   padding: 0;
-  color: #2f6bea;
+  color: #4f46e5;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   box-shadow: none;
 }
-.vl-note { margin: -4px 0 0; font-size: 13px; color: #44516a; background: #eef4ff; border-radius: 8px; padding: 8px 10px; }
+.vl-note { margin: -4px 0 0; font-size: 13px; color: #44516a; background: #eef2ff; border-radius: 8px; padding: 8px 10px; }
 
 .vl-alert {
   display: flex;
@@ -127,8 +127,8 @@
   margin: 0 0 4px;
   padding: 9px 12px;
   border-radius: 8px;
-  background: #fef2f2;
-  color: #b91c1c;
+  background: #fdf4ff;
+  color: #a21caf;
   font-size: 13.5px;
 }
 
@@ -137,18 +137,18 @@
   margin-top: 4px;
   border: none;
   border-radius: 10px;
-  background: linear-gradient(90deg, #1d4ed8, #2f80ed);
+  background: linear-gradient(90deg, #4338ca, #6366f1);
   color: #fff;
   font-size: 16px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 8px 18px rgba(29, 78, 216, .25);
+  box-shadow: 0 8px 18px rgba(67, 56, 202, .25);
 }
 .vl-submit:hover:not(:disabled) { filter: brightness(1.06); }
 .vl-submit:disabled { opacity: .7; cursor: default; }
 
 .vl-switch { text-align: center; margin: 16px 0 0; font-size: 13px; }
-.vl-switch a { color: #2f6bea; text-decoration: none; }
+.vl-switch a { color: #4f46e5; text-decoration: none; }
 
 .vl-badges {
   display: grid;
@@ -162,7 +162,7 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  color: #2f6bea;
+  color: #4f46e5;
   text-align: center;
   font-size: 11.5px;
   padding: 0 4px;

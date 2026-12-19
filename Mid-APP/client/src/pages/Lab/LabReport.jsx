@@ -210,7 +210,7 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
     node: (
       <tr>
         <td>{p.parameterName}</td>
-        <td style={p.isAbnormal ? { color: '#b91c1c', fontWeight: 700 } : undefined}>{p.value}</td>
+        <td style={p.isAbnormal ? { color: '#a21caf', fontWeight: 700 } : undefined}>{p.value}</td>
         {/* The printed Normal Range text when set (may be several lines), else low - high - with the unit after it. */}
         <td className="report-ref-range">{rangeWithUnit(p)}</td>
         <td className="report-param-method">{(p.method && p.method.trim()) || '—'}</td>
@@ -279,7 +279,7 @@ function addTrailingUnits(units, { unplacedTrend, hasTrend }) {
     key: 'disclaimer', kind: 'block', testIdx: null, keepWithPrevious: true,
     node: (
       <p style={{ paddingTop: 18, margin: 0, fontSize: 12, color: '#64748b' }}>
-        This is a system-generated report. Values in <span style={{ color: '#b91c1c', fontWeight: 700 }}>red</span> are
+        This is a system-generated report. Values in <span style={{ color: '#a21caf', fontWeight: 700 }}>red</span> are
         outside the normal reference range. Please correlate clinically.
         {hasTrend && ' AI Trend compares against this patient\'s own past results for the same parameter - it is not a clinical diagnosis.'}
       </p>
@@ -586,7 +586,7 @@ export default function LabReport({ publicToken } = {}) {
           </label>
         )}
         {includeTrend && !trend && (
-          <span style={{ fontSize: 12, color: '#b45309' }}>
+          <span style={{ fontSize: 12, color: '#c2410c' }}>
             No trend parameters on this report - tick "Trend" against parameters in Test Parameters.
           </span>
         )}

@@ -127,7 +127,7 @@ export default function ChiefAdminUsers() {
           ))}
 
           {error && <p className="error-text">{error}</p>}
-          {message && <p style={{ color: '#166534' }}>{message}</p>}
+          {message && <p style={{ color: '#115e59' }}>{message}</p>}
           <button type="submit" style={{ marginTop: 16 }}>Create Users</button>
         </form>
       </div>

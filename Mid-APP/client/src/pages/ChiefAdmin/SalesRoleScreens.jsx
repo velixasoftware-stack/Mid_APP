@@ -77,7 +77,7 @@ export default function SalesRoleScreens() {
           management and this page stay Admin-only. Assign the roles to people on the Team screen.
         </p>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
       </div>
 
       {!screens && !error && <div className="card"><p className="cell-sub">Loading…</p></div>}

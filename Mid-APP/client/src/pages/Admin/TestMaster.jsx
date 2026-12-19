@@ -910,7 +910,7 @@ This cannot be undone.`)) return;
           </>
         )}
         {bulkError && <p className="error-text">{bulkError}</p>}
-        {bulkMessage && <p style={{ color: '#166534' }}>{bulkMessage}</p>}
+        {bulkMessage && <p style={{ color: '#115e59' }}>{bulkMessage}</p>}
       </div>
     </div>
   );

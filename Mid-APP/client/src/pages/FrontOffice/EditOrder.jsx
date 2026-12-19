@@ -207,7 +207,7 @@ export default function EditOrder() {
                   <div className="review-box-row"><span>Billed to {bill.money.credit.payorName} (credit)</span><span>₹{money(bill.money.credit.amount)}</span></div>
                   <div className="review-box-row">
                     <span>Payment Status</span>
-                    <span style={{ color: bill.money.credit.status === 'COLLECTED' ? '#15803d' : '#dc2626', fontWeight: 700 }}>
+                    <span style={{ color: bill.money.credit.status === 'COLLECTED' ? '#0f766e' : '#c026d3', fontWeight: 700 }}>
                       {{ DUE: 'Payment Due', PENDING: 'Payment Due - invoiced', PARTIALLY_COLLECTED: 'Partially Collected', COLLECTED: 'Collected' }[bill.money.credit.status] || 'Payment Due'}
                     </span>
                   </div>
@@ -219,11 +219,11 @@ export default function EditOrder() {
               {(bill.money.refunded > 0 || bill.money.postDiscountPaidOut > 0) && (
                 <div className="review-box-row">
                   <span>{bill.money.netKept < 0 ? 'Refunded More Than Paid' : 'Amount Kept'}</span>
-                  <span style={{ color: bill.money.netKept < 0 ? '#b91c1c' : undefined, fontWeight: 700 }}>{bill.money.netKept < 0 ? `− ₹${money(-bill.money.netKept)}` : `₹${money(bill.money.netKept)}`}</span>
+                  <span style={{ color: bill.money.netKept < 0 ? '#a21caf' : undefined, fontWeight: 700 }}>{bill.money.netKept < 0 ? `− ₹${money(-bill.money.netKept)}` : `₹${money(bill.money.netKept)}`}</span>
                 </div>
               )}
               {bill.money.excessRefund > 0 && (
-                <div className="review-box-row" style={{ color: '#b45309' }}>
+                <div className="review-box-row" style={{ color: '#c2410c' }}>
                   <span>⚠ Over-refunded</span><span>₹{money(bill.money.excessRefund)} more than the cancelled tests' value</span>
                 </div>
               )}
@@ -237,7 +237,7 @@ export default function EditOrder() {
           )}
           <div className="review-box-row">
             <span>Due</span>
-            <span style={{ color: Number(bill.dueAmount) > 0 ? '#dc2626' : undefined, fontWeight: 700 }}>₹{bill.dueAmount}</span>
+            <span style={{ color: Number(bill.dueAmount) > 0 ? '#c026d3' : undefined, fontWeight: 700 }}>₹{bill.dueAmount}</span>
           </div>
         </div>
         {error && <p className="error-text">{error}</p>}

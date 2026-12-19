@@ -5,7 +5,7 @@ import SearchSelect from '../../components/SearchSelect';
 const EVENT_LABEL = { BILL_CREATED: 'Bill generated', REPORT_RELEASED: 'Report released (all tests)' };
 const PLACEHOLDERS = '{patientName} {labName} {labMobile} {billNo} {tests} {amount} {paid} {due} {reportLink}';
 const CHANNELS = [['whatsapp', 'WhatsApp'], ['sms', 'SMS'], ['email', 'Gmail']];
-const STATUS_STYLE = { SENT: { background: '#dcfce7', color: '#166534' }, FAILED: { background: '#fee2e2', color: '#b91c1c' }, SKIPPED: { background: '#f1f5f9', color: '#64748b' } };
+const STATUS_STYLE = { SENT: { background: '#ccfbf1', color: '#115e59' }, FAILED: { background: '#fae8ff', color: '#a21caf' }, SKIPPED: { background: '#f1f5f9', color: '#64748b' } };
 
 function Field({ label, children, hint, wide }) {
   return (
@@ -105,7 +105,7 @@ export default function ClientMessaging() {
           <SearchSelect options={clientOptions} value={clientId} onChange={(id) => pick(id ? String(id) : '')} placeholder="Search by client code, name, mobile…" />
         </div>
         {error && <p className="error-text">{error}</p>}
-        {message && <p style={{ color: '#166534' }}>{message}</p>}
+        {message && <p style={{ color: '#115e59' }}>{message}</p>}
       </div>
 
       {cfg && (

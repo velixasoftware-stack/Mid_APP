@@ -77,11 +77,11 @@ export default function ParameterDetailsEditor({ apiBase, param, isClient, onSav
         </div>
       </div>
       {labOnly && param.labelCustomizedForClient && master && (
-        <p style={{ fontSize: 12, color: '#b45309', margin: '6px 0 0' }}>
+        <p style={{ fontSize: 12, color: '#c2410c', margin: '6px 0 0' }}>
           Chief Admin&apos;s: {master.parameterName} · {master.unit || 'no unit'} · {master.method || 'no method'}
         </p>
       )}
-      {message && <p style={{ color: '#166534', fontSize: 13, margin: '6px 0 0' }}>{message}</p>}
+      {message && <p style={{ color: '#115e59', fontSize: 13, margin: '6px 0 0' }}>{message}</p>}
       {error && <p className="error-text" style={{ margin: '6px 0 0' }}>{error}</p>}
     </form>
   );

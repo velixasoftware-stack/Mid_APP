@@ -82,10 +82,10 @@ function StatTile({ tone, icon, label, value, change, note }) {
 }
 
 const STATUS_ROWS = [
-  { key: 'completed', label: 'Completed', color: '#22c55e' },
+  { key: 'completed', label: 'Completed', color: '#14b8a6' },
   { key: 'inProcess', label: 'In Process', color: '#0ea5e9' },
-  { key: 'pending', label: 'Pending', color: '#f59e0b' },
-  { key: 'cancelled', label: 'Cancelled', color: '#ef4444' },
+  { key: 'pending', label: 'Pending', color: '#f97316' },
+  { key: 'cancelled', label: 'Cancelled', color: '#d946ef' },
 ];
 
 function Donut({ status }) {
@@ -172,8 +172,8 @@ function WelcomeArt({ stats }) {
   });
   const tubes = [
     { x: 432, h: 120, fill: '#38bdf8' },
-    { x: 468, h: 92, fill: '#22c55e' },
-    { x: 504, h: 136, fill: '#f43f5e' },
+    { x: 468, h: 92, fill: '#14b8a6' },
+    { x: 504, h: 136, fill: '#d946ef' },
     { x: 540, h: 104, fill: '#a78bfa' },
   ];
   return (
@@ -181,13 +181,13 @@ function WelcomeArt({ stats }) {
       <svg viewBox="0 0 640 280" preserveAspectRatio="xMaxYMid slice" className="vh-art-svg">
         <defs>
           <linearGradient id="vhBg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#1d4ed8" />
-            <stop offset="0.55" stopColor="#2563eb" />
+            <stop offset="0" stopColor="#4338ca" />
+            <stop offset="0.55" stopColor="#4f46e5" />
             <stop offset="1" stopColor="#0ea5e9" />
           </linearGradient>
           <linearGradient id="vhGreen" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stopColor="#84cc16" />
-            <stop offset="1" stopColor="#22c55e" />
+            <stop offset="0" stopColor="#14b8a6" />
+            <stop offset="1" stopColor="#14b8a6" />
           </linearGradient>
           <linearGradient id="vhGlass" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0" stopColor="#ffffff" stopOpacity="0.9" />
@@ -208,8 +208,8 @@ function WelcomeArt({ stats }) {
         {helix.map((h) => (
           <g key={h.y}>
             <line x1={h.a} y1={h.y} x2={h.b} y2={h.y} stroke="#fff" strokeOpacity="0.45" strokeWidth="2" />
-            <circle cx={h.a} cy={h.y} r={h.front ? 6 : 4} fill={h.front ? '#a5f3fc' : '#bbf7d0'} />
-            <circle cx={h.b} cy={h.y} r={h.front ? 4 : 6} fill={h.front ? '#bbf7d0' : '#a5f3fc'} />
+            <circle cx={h.a} cy={h.y} r={h.front ? 6 : 4} fill={h.front ? '#a5f3fc' : '#99f6e4'} />
+            <circle cx={h.b} cy={h.y} r={h.front ? 4 : 6} fill={h.front ? '#99f6e4' : '#a5f3fc'} />
           </g>
         ))}
         {/* test tubes in a rack */}
@@ -254,8 +254,8 @@ function TrendChart({ points }) {
     <svg viewBox={`0 0 ${W} ${H}`} className="vh-trend">
       <defs>
         <linearGradient id="vhArea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#22c55e" stopOpacity="0.28" />
-          <stop offset="1" stopColor="#22c55e" stopOpacity="0.03" />
+          <stop offset="0" stopColor="#14b8a6" stopOpacity="0.28" />
+          <stop offset="1" stopColor="#14b8a6" stopOpacity="0.03" />
         </linearGradient>
       </defs>
       {ticks.map((t) => (
@@ -265,15 +265,15 @@ function TrendChart({ points }) {
         </g>
       ))}
       <path d={area} fill="url(#vhArea)" />
-      <path d={line} fill="none" stroke="#16a34a" strokeWidth="2.5" strokeLinejoin="round" />
+      <path d={line} fill="none" stroke="#0d9488" strokeWidth="2.5" strokeLinejoin="round" />
       {points.map((p, i) => (
         <g key={p.date}>
-          <circle cx={x(i)} cy={y(p.amount)} r="4" fill="#16a34a" stroke="#fff" strokeWidth="1.5"><title>{`${dayLabel(p.date)}: ${money(p.amount)}`}</title></circle>
+          <circle cx={x(i)} cy={y(p.amount)} r="4" fill="#0d9488" stroke="#fff" strokeWidth="1.5"><title>{`${dayLabel(p.date)}: ${money(p.amount)}`}</title></circle>
           <text x={x(i)} y={H - 8} textAnchor="middle" className="vh-axis">{dayLabel(p.date)}</text>
         </g>
       ))}
       <g transform={`translate(${Math.min(x(points.length - 1), W - Rr - 40)},${Math.max(y(last.amount) - 26, 4)})`}>
-        <rect x="-44" y="0" width="88" height="20" rx="6" fill="#16a34a" />
+        <rect x="-44" y="0" width="88" height="20" rx="6" fill="#0d9488" />
         <text x="0" y="14" textAnchor="middle" className="vh-tip">{money(last.amount)}</text>
       </g>
     </svg>

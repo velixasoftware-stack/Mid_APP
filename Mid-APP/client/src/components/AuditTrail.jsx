@@ -3,13 +3,13 @@ import api from '../api/client';
 
 // Colour per kind of event, so the money / lab / problem steps stand out.
 function toneOf(event) {
-  if (/cancel|revok|refund/i.test(event)) return { dot: '#ef4444', bg: '#fef2f2' };
-  if (/discount|due payment/i.test(event)) return { dot: '#f59e0b', bg: '#fffbeb' };
-  if (/released/i.test(event)) return { dot: '#22c55e', bg: '#f0fdf4' };
+  if (/cancel|revok|refund/i.test(event)) return { dot: '#d946ef', bg: '#fdf4ff' };
+  if (/discount|due payment/i.test(event)) return { dot: '#f97316', bg: '#fff7ed' };
+  if (/released/i.test(event)) return { dot: '#14b8a6', bg: '#f0fdfa' };
   if (/verified/i.test(event)) return { dot: '#14b8a6', bg: '#f0fdfa' };
   if (/message/i.test(event)) return { dot: '#8b5cf6', bg: '#f5f3ff' };
   if (/created|added/i.test(event)) return { dot: '#0f172a', bg: '#f8fafc' };
-  return { dot: '#3b82f6', bg: '#eff6ff' };
+  return { dot: '#6366f1', bg: '#eef2ff' };
 }
 const when = (d) => new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
 const FILTERS = [['', 'All'], ['money', 'Billing & money'], ['lab', 'Lab steps'], ['problem', 'Cancellations & revokes']];

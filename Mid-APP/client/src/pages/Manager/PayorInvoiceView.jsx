@@ -126,7 +126,7 @@ export default function PayorInvoiceView() {
                 <td>{row.testCount}</td>
                 <td className="no-print">₹{formatMoney(row.totalOriginal)}</td>
                 <td>₹{formatMoney(row.totalAssigned)}</td>
-                <td className="no-print" style={row.totalDifference > 0 ? { color: '#166534' } : undefined}>₹{formatMoney(row.totalDifference)}</td>
+                <td className="no-print" style={row.totalDifference > 0 ? { color: '#115e59' } : undefined}>₹{formatMoney(row.totalDifference)}</td>
               </tr>
             ))}
             {summaryRows.length === 0 && <tr><td colSpan={6}>No line items.</td></tr>}
@@ -146,7 +146,7 @@ export default function PayorInvoiceView() {
                 <td>{item.testName}</td>
                 <td className="no-print">₹{formatMoney(item.originalPrice)}</td>
                 <td>₹{formatMoney(item.assignedPrice)}</td>
-                <td className="no-print" style={Number(item.difference) > 0 ? { color: '#166534' } : undefined}>₹{formatMoney(item.difference)}</td>
+                <td className="no-print" style={Number(item.difference) > 0 ? { color: '#115e59' } : undefined}>₹{formatMoney(item.difference)}</td>
               </tr>
             ))}
             {items.length === 0 && <tr><td colSpan={6}>No line items.</td></tr>}
@@ -209,10 +209,10 @@ export default function PayorInvoiceView() {
               </form>
             </>
           ) : (
-            <p style={{ color: '#166534' }}>This invoice is fully collected — nothing due.</p>
+            <p style={{ color: '#115e59' }}>This invoice is fully collected — nothing due.</p>
           )}
           {error && <p className="error-text">{error}</p>}
-          {message && <p style={{ color: '#166534' }}>{message}</p>}
+          {message && <p style={{ color: '#115e59' }}>{message}</p>}
         </div>
       </div>
     </div>

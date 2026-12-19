@@ -90,7 +90,7 @@ export default function TeamPasswordReset() {
           <button type="submit">Reset Password</button>
         </form>
         {teamError && <p className="error-text">{teamError}</p>}
-        {teamMessage && <p style={{ color: '#166534' }}>{teamMessage}</p>}
+        {teamMessage && <p style={{ color: '#115e59' }}>{teamMessage}</p>}
       </div>
       )}
 
@@ -123,7 +123,7 @@ export default function TeamPasswordReset() {
           <button type="submit">Reset Password</button>
         </form>
         {clientError && <p className="error-text">{clientError}</p>}
-        {clientMessage && <p style={{ color: '#166534' }}>{clientMessage}</p>}
+        {clientMessage && <p style={{ color: '#115e59' }}>{clientMessage}</p>}
       </div>
     </div>
   );

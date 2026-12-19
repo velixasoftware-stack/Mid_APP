@@ -56,7 +56,7 @@ export default function ShareButton({ apiPath }) {
               <input value={to} onChange={(e) => setTo(e.target.value)} placeholder={channel === 'whatsapp' ? '10-digit mobile' : 'name@example.com'} />
             </label>
             {error && <p className="error-text" style={{ fontSize: 12 }}>{error}</p>}
-            {message && <p style={{ fontSize: 12, color: '#166534' }}>{message}</p>}
+            {message && <p style={{ fontSize: 12, color: '#115e59' }}>{message}</p>}
             <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
               <button type="button" className="secondary" onClick={() => setOpen(false)}>Close</button>
               <button type="submit" disabled={sending}>{sending ? 'Sending…' : 'Send'}</button>
