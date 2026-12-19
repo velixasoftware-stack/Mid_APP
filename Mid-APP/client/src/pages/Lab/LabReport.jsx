@@ -629,6 +629,9 @@ export default function LabReport({ publicToken, embedded } = {}) {
             ? <button type="button" className="secondary" onClick={embedded.onClose}>&larr; Close preview</button>
             : <Link to="/app/orders">&larr; Back to Orders</Link>
         )}
+        {/* The Preview window shows the report as it will print - no layout options there. */}
+        {!embedded && (
+          <>
         <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 0, fontWeight: 'normal' }}>
           <input type="checkbox" style={{ width: 'auto' }} checked={includeHeader} onChange={(e) => setIncludeHeader(e.target.checked)} />
           Include letterhead/logo header
@@ -641,9 +644,11 @@ export default function LabReport({ publicToken, embedded } = {}) {
             </label>
           ))}
         </div>
+          </>
+        )}
         {/* Always offered; ticking it adds the trend for the parameters the
             lab ticked "Trend" for in Test Parameters. */}
-        {!publicToken && (
+        {!publicToken && !embedded && (
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 0, fontWeight: 'normal' }}>
             <input type="checkbox" style={{ width: 'auto' }} checked={includeTrend} onChange={(e) => setIncludeTrend(e.target.checked)} />
             Include AI Trend Report
