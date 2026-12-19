@@ -55,6 +55,20 @@ function groupSlug(label) {
   return label.toLowerCase().replace(/\s+/g, '-');
 }
 
+/** "Dr Asha Rao" -> "AR" for the menu's user card. */
+function userInitials(name) {
+  const w = String(name || '?').replace(/^(dr|mr|mrs|ms)\.?\s+/i, '').split(/\s+/).filter(Boolean);
+  return ((w[0]?.[0] || '?') + (w[1]?.[0] || '')).toUpperCase();
+}
+
+/** "Admin", or the user's role names ("Lab User + Manager"). */
+function roleLabel(user) {
+  if (user?.isAdmin) return 'Admin';
+  const names = (user?.roles || []).map((r) => (typeof r === 'string' ? r : r?.name)).filter(Boolean)
+    .map((r) => r.toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
+  return names.join(' + ') || 'User';
+}
+
 /** Buckets a filtered link list into the labelled sections the sidebar renders, in a fixed order, dropping empty sections. */
 function groupNavLinks(links) {
   const byGroup = new Map();
@@ -380,11 +394,24 @@ export function AppLayout() {
             </>
           )}
         </nav>
-        <NavLink to="/app/tickets" className="lab-support" onClick={() => setNavOpen(false)} title="24/7 Support">
-          <Icon name="tickets" size={20} />
-          <span><strong>24/7 Support</strong><small>Raise a ticket with Velixa</small></span>
-        </NavLink>
-        <div className="lab-powered">Powered by Velixa Software Solutions</div>
+        <nav className="lab-nav-foot" onClick={() => setNavOpen(false)}>
+          <NavLink to="/app/tickets" title="24/7 Support"><Icon name="tickets" size={17} /><span>24/7 Support</span></NavLink>
+        </nav>
+        {/* Signed-in user, as in the design: avatar, name and role. */}
+        <div className="lab-user-card" title={auth?.user?.name || auth?.user?.username}>
+          <span className="lab-user-avatar">{userInitials(auth?.user?.name || auth?.user?.username)}</span>
+          <span className="lab-user-text">
+            <strong>{auth?.user?.name || auth?.user?.username}</strong>
+            <small>{roleLabel(auth?.user)}</small>
+          </span>
+        </div>
+        {/* Collapse / expand, on the menu's edge (☰ in the top bar does the same). */}
+        <button type="button" className="lab-edge-toggle" onClick={toggleCollapsed}
+          aria-label={collapsed ? 'Expand menu' : 'Collapse menu'} title={collapsed ? 'Expand menu' : 'Collapse menu'}>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+            {collapsed ? <path d="M6 6l6 6-6 6M12 6l6 6-6 6" /> : <path d="M18 6l-6 6 6 6M12 6l-6 6 6 6" />}
+          </svg>
+        </button>
       </aside>
       <main className="main-content">
         <div className="topbar">
