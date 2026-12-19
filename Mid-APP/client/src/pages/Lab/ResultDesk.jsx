@@ -112,6 +112,7 @@ export default function ResultDesk({ stage }) {
   const [billId, setBillId] = useState(null);
   const [checked, setChecked] = useState(() => new Set());
   const [values, setValues] = useState({}); // sampleId -> { parameterId: value }
+  const [saved, setSaved] = useState({}); // what the server has, to spot corrections
   const [remarks, setRemarks] = useState({}); // sampleId -> text
   const [previous, setPrevious] = useState({}); // parameterId -> { value, date, history }
   const [busy, setBusy] = useState(false);
@@ -131,6 +132,7 @@ export default function ResultDesk({ stage }) {
       r[s.id] = s.remarks || '';
     }
     setValues(v);
+    setSaved({ v: JSON.parse(JSON.stringify(v)), r: { ...r } });
     setRemarks(r);
   }
   useEffect(() => { setBillId(null); load().catch((e) => setError(e.response?.data?.message || 'Could not load')); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -172,6 +174,10 @@ export default function ResultDesk({ stage }) {
     if (!keepMessage) { setError(''); setMessage(''); }
     api.get(`/lab/bills/${o.billId}/previous-results`).then((r) => setPrevious(r.data || {})).catch(() => {});
   }
+  // Changed here since loading (a reviewer's correction, or new entries).
+  const isDirty = (s) => (remarks[s.id] || '') !== (saved.r?.[s.id] || '')
+    || paramsOf(s).some((p) => String(values[s.id]?.[p.id] ?? '') !== String(saved.v?.[s.id]?.[p.id] ?? ''));
+  const isWf = (s) => s.workflowSteps?.length > 0;
   const toggle = (id) => setChecked((c) => { const n = new Set(c); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const missing = (s) => paramsOf(s).filter((p) => !p.isInterpretation && !hasValue(values[s.id]?.[p.id]));
@@ -209,14 +215,28 @@ export default function ResultDesk({ stage }) {
   async function preview() {
     setError('');
     try {
-      if (editing) { for (const s of picked) { await saveOne(s); } } // eslint-disable-line no-await-in-loop
+      for (const s of picked) {
+        if (isDirty(s) && (editing || isWf(s))) await saveOne(s); // eslint-disable-line no-await-in-loop
+      }
       // Same tab: the report opens in a window over Result Entry.
       setWin({ preview: { billId: order.billId, ids: picked.map((s) => s.id).join(',') } });
     } catch (e) { setError(e.response?.data?.message || 'Could not save before preview'); }
   }
+  // Review steps: a corrected value is saved first, then the test is approved.
   async function approve(list) {
+    const incomplete = list.filter((s) => missing(s).length);
+    if (incomplete.length) throw { response: { data: { message: `A result is empty: ${incomplete.map((s) => testOf(s).testName).join(', ')}` } } };
+    let corrected = 0;
+    for (const s of list) {
+      if (!isDirty(s)) continue;
+      await saveOne(s); // eslint-disable-line no-await-in-loop
+      corrected += 1;
+      // A standard-flow test goes back to "entered" when corrected - verify it again before release.
+      if (!isWf(s) && stage === 'DOCTOR_APPROVAL') await api.post(`/lab/samples/${s.id}/verify`); // eslint-disable-line no-await-in-loop
+    }
     const res = await Promise.all(list.map((s) => api.post(`/lab/samples/${s.id}/${stage === 'DOCTOR_APPROVAL' ? 'release' : 'verify'}`)));
-    return res.length === 1 ? res[0].data.message : `${res.length} tests approved`;
+    const done = res.length === 1 ? res[0].data.message : `${res.length} tests approved`;
+    return corrected ? `${corrected} corrected · ${done}` : done;
   }
   function reject(s) {
     const reason = window.prompt(`Reject "${testOf(s).testName}" and send it back to Result Entry - reason?`);
@@ -305,7 +325,7 @@ export default function ResultDesk({ stage }) {
                 <button type="button" className="rd-main-btn" disabled={busy}
                   title={editing ? 'Save the ticked tests\' results; complete tests go to their next step' : 'Approve the ticked tests'}
                   onClick={() => run(() => (editing ? saveTests(picked) : approve(picked)), { advance: true })}>
-                  {editing ? '💾 Result Save' : '✓ Approve'}{picked.length > 1 ? ` (${picked.length})` : ''}
+                  {editing ? '💾 Result Save' : stage === 'QUALITY_REVIEW' ? '✓ Quality Review' : '✓ Approve'}{picked.length > 1 ? ` (${picked.length})` : ''}
                 </button>
                 <button type="button" className="secondary" onClick={() => setWin('history')}>🕘 Previous Results</button>
                 <button type="button" className="secondary" onClick={preview} title="Shows the report as it will print (provisional)">👁 Preview</button>
@@ -362,11 +382,10 @@ export default function ResultDesk({ stage }) {
                               <td>{i + 1}</td>
                               <td><b>{p.parameterName}</b></td>
                               <td>
-                                {editing ? (
-                                  p.isInterpretation
-                                    ? <textarea rows={2} value={v} onChange={(e) => setValue(s.id, p.id, e.target.value)} />
-                                    : <input value={v} inputMode="decimal" onChange={(e) => setValue(s.id, p.id, e.target.value)} />
-                                ) : <b className={flag ? 'rd-abn' : ''}>{hasValue(v) ? v : '—'}</b>}
+                                {/* Editable at every step until the final approval. */}
+                                {p.isInterpretation
+                                  ? <textarea rows={2} value={v} onChange={(e) => setValue(s.id, p.id, e.target.value)} />
+                                  : <input value={v} inputMode="decimal" className={flag ? 'rd-abn' : ''} onChange={(e) => setValue(s.id, p.id, e.target.value)} />}
                               </td>
                               <td>{p.unit || ''}</td>
                               <td>{p.isInterpretation ? '' : rangeText(p)}</td>
@@ -384,7 +403,7 @@ export default function ResultDesk({ stage }) {
                   <div className="rd-test-foot">
                     {s.remarksBig
                       ? <p className="cell-sub">Table-style remarks - use the Full editor to change them.</p>
-                      : <textarea rows={1} placeholder="Remarks (if any)…" value={remarks[s.id] || ''} readOnly={!editing}
+                      : <textarea rows={1} placeholder="Remarks (if any)…" value={remarks[s.id] || ''} 
                           onChange={(e) => setRemarks((r) => ({ ...r, [s.id]: e.target.value }))} />}
                     {!editing && s.workflowSteps?.length > 0 && <button type="button" className="rd-reject" disabled={busy} onClick={() => reject(s)}>✕ Reject</button>}
                   </div>

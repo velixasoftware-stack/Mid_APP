@@ -327,8 +327,16 @@ async function enterResults(req, res) {
     include: [Report, { model: BillItem, include: [{ model: Bill, include: [Patient] }] }],
   });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (isWorkflow(sample) && ['QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(sample.currentStep)) {
+    // Corrected by the reviewer before approval: the test stays at its step.
+    const blocked = await workflowBlock(req, sample, sample.currentStep);
+    if (blocked) return res.status(400).json({ message: blocked });
+    await saveSampleResults(sample, clientId, results, { remarks, remarksBig, keepStage: true });
+    console.log(`Sample ${sample.id}: results corrected at ${stepName(sample.currentStep)} by ${getCurrentActor()}`);
+    return res.json({ message: 'Results corrected' });
+  }
   if (isWorkflow(sample)) {
-    // Workflow: results are entered (or corrected) only at the Result Entry step.
+    // Workflow: results are entered at the Result Entry step (and corrected at the review steps above).
     const blocked = await workflowBlock(req, sample, 'RESULT_ENTRY');
     if (blocked) {
       const after = sample.workflowSteps.indexOf(sample.currentStep) > sample.workflowSteps.indexOf('RESULT_ENTRY');
@@ -362,7 +370,9 @@ async function enterResults(req, res) {
  * sample must include Report and BillItem > Bill > Patient.
  * results: [{ parameterId, value }]; extraUpdate: more Sample fields to set.
  */
-async function saveSampleResults(sample, clientId, results, { remarks, remarksBig, extraUpdate = {} } = {}) {
+// keepStage: a correction made at Quality Review / Doctor Approval - the values
+// change, the test stays at its step (status and verification untouched).
+async function saveSampleResults(sample, clientId, results, { remarks, remarksBig, extraUpdate = {}, keepStage = false } = {}) {
   const patient = sample.BillItem?.Bill?.Patient;
 
   // All parameters, their ranges and the existing results in a handful of
@@ -393,13 +403,13 @@ async function saveSampleResults(sample, clientId, results, { remarks, remarksBi
     }
     if (toCreate.length) await Result.bulkCreate(toCreate, { transaction });
 
-    const update = { ...extraUpdate, status: 'RESULT_ENTERED', resultEnteredAt: new Date(), resultEnteredBy: getCurrentActor() };
+    const update = keepStage ? { ...extraUpdate } : { ...extraUpdate, status: 'RESULT_ENTERED', resultEnteredAt: new Date(), resultEnteredBy: getCurrentActor() };
     if (remarks !== undefined) {
       update.remarks = remarks?.toString().trim() || null;
       update.remarksBig = !!remarksBig;
     }
     await sample.update(update, { transaction });
-    if (sample.Report.status !== 'PENDING') {
+    if (!keepStage && sample.Report.status !== 'PENDING') {
       await sample.Report.update({ status: 'PENDING', verifiedAt: null }, { transaction });
     }
   });
