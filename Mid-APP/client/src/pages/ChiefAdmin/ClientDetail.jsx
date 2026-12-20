@@ -98,6 +98,7 @@ export default function ClientDetail() {
       allowBillCancellationRefund: clientRes.data.allowBillCancellationRefund,
       qrPaymentRequired: clientRes.data.qrPaymentRequired,
       requireBarcodeReceive: !!clientRes.data.requireBarcodeReceive,
+      radiologyEnabled: !!clientRes.data.radiologyEnabled,
     });
     setUsers(clientRes.data.ClientUsers || []);
     setUserRoleEdits({});
@@ -478,6 +479,15 @@ export default function ClientDetail() {
               <option value="yes">On — Collection → Sample Receiving → Result entry</option>
             </select>
           </label>
+          <label><span>Radiology module</span>
+            <select
+              value={form.radiologyEnabled ? 'yes' : 'no'}
+              onChange={(e) => setForm((f) => ({ ...f, radiologyEnabled: e.target.value === 'yes' }))}
+            >
+              <option value="no">Off — Is Radiology tests bill like other tests</option>
+              <option value="yes">On — slot booking, token, Radiology screens</option>
+            </select>
+          </label>
           <button type="submit">Save Changes</button>
         </form>
         {saveMessage && <p style={{ color: '#115e59' }}>{saveMessage}</p>}
@@ -698,14 +708,14 @@ export default function ClientDetail() {
           <thead>
             <tr>
               <th>Role</th>
-              {SCREEN_CATALOG.map((s) => <th key={s.key}>{s.label}</th>)}
+              {SCREEN_CATALOG.filter((s) => !s.radiology || client?.radiologyEnabled).map((s) => <th key={s.key}>{s.label}</th>)}
             </tr>
           </thead>
           <tbody>
             {roleScreenRoles.map((role) => (
               <tr key={role}>
                 <td><strong>{role}</strong></td>
-                {SCREEN_CATALOG.map((s) => {
+                {SCREEN_CATALOG.filter((s) => !s.radiology || client?.radiologyEnabled).map((s) => {
                   const inDefault = (roleScreenDefaults[role] || []).includes(s.key);
                   return (
                     <td key={s.key}>

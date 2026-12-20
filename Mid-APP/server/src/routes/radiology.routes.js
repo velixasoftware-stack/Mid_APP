@@ -6,7 +6,14 @@ const c = require('../controllers/radiology.controller');
 
 // Radiology module (radiology tests: Test Master "Is Radiology").
 const ANY = ['rad-setup', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue', 'rad-display'];
+const { radiologyOn } = require('../utils/radiology');
+
 router.use(authenticate, requireActiveSubscription);
+// Only for labs the Chief Admin switched the Radiology module on for.
+router.use(async (req, res, next) => {
+  if (!req.user?.clientId || !(await radiologyOn(req.user.clientId))) return res.status(403).json({ message: 'The Radiology module is not enabled for this lab' });
+  return next();
+});
 
 // Slots: the billing calendar and Edit Order's Add Test use these too.
 router.get('/slots', requireScreen('billing', 'orders', 'order-add-tests', ...ANY), c.getSlots);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
-import { SCREEN_CATALOG } from '../../components/Layout';
+import { SCREEN_CATALOG, useScreenCatalog } from '../../components/Layout';
 import RoleScreens from './RoleScreens';
 
 const EMPTY_FORM = { id: null, name: '', screens: [] };
@@ -11,6 +11,7 @@ const EMPTY_FORM = { id: null, name: '', screens: [] };
  * set in the table below. Users get roles on the Users page.
  */
 export default function Roles() {
+  const catalog = useScreenCatalog();
   const [roles, setRoles] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -78,7 +79,7 @@ export default function Roles() {
             <input value={form.name} maxLength={60} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="e.g. Phlebotomist" required />
           </label>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', margin: '12px 0' }}>
-            {SCREEN_CATALOG.map((s) => (
+            {catalog.map((s) => (
               <label key={s.key} style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 400 }}>
                 <input type="checkbox" style={{ width: 'auto' }} checked={form.screens.includes(s.key)} onChange={() => toggleScreen(s.key)} />
                 {s.label}

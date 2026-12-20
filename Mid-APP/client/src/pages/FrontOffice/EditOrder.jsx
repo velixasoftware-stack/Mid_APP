@@ -68,7 +68,7 @@ export default function EditOrder() {
   async function handleAddTest(testId, slot = null) {
     if (addingTestId) return; // guard against rapid double-click adding the test twice
     const row = prices.find((p) => p.testId === testId);
-    if (row?.TestMaster?.isRadiology && !slot) { setSlotFor({ testId, testName: row.TestMaster.testName }); return; }
+    if (settings?.radiologyActive && row?.TestMaster?.isRadiology && !slot) { setSlotFor({ testId, testName: row.TestMaster.testName }); return; }
     setSlotFor(null);
     setError('');
     setAddingTestId(testId);

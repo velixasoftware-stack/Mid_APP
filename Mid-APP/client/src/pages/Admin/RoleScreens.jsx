@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
-import { SCREEN_CATALOG } from '../../components/Layout';
+import { SCREEN_CATALOG, useScreenCatalog } from '../../components/Layout';
 
 export default function RoleScreens() {
+  const catalog = useScreenCatalog();
   const [roles, setRoles] = useState([]);
   const [defaults, setDefaults] = useState({});
   const [effective, setEffective] = useState({});
@@ -50,14 +51,14 @@ export default function RoleScreens() {
           <thead>
             <tr>
               <th>Role</th>
-              {SCREEN_CATALOG.map((s) => <th key={s.key}>{s.label}</th>)}
+              {catalog.map((s) => <th key={s.key}>{s.label}</th>)}
             </tr>
           </thead>
           <tbody>
             {roles.map((role) => (
               <tr key={role}>
                 <td><strong>{role}</strong></td>
-                {SCREEN_CATALOG.map((s) => {
+                {catalog.map((s) => {
                   const allowed = (defaults[role] || []).includes(s.key);
                   return (
                     <td key={s.key}>
@@ -74,7 +75,7 @@ export default function RoleScreens() {
                 })}
               </tr>
             ))}
-            {roles.length === 0 && <tr><td colSpan={SCREEN_CATALOG.length + 1}>Loading…</td></tr>}
+            {roles.length === 0 && <tr><td colSpan={catalog.length + 1}>Loading…</td></tr>}
           </tbody>
         </table>
       </div>

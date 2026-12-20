@@ -179,6 +179,14 @@ const SearchGlyph = () => (
 );
 
 // The built-in roles' default screens (the server's own copy decides access).
+/** The screen list for this lab's role pages - Radiology screens only when the
+ * Chief Admin switched the Radiology module on for the lab. */
+export function useScreenCatalog() {
+  const [radOn, setRadOn] = useState(false);
+  useEffect(() => { api.get('/billing-settings').then((r) => setRadOn(!!r.data.radiologyActive)).catch(() => {}); }, []);
+  return SCREEN_CATALOG.filter((s) => !s.radiology || radOn);
+}
+
 export const DEFAULT_ROLE_SCREENS = {
   FRONT_OFFICE: ['billing', 'orders', 'pending-tests', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection'],
   LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'sample-send', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
@@ -302,9 +310,9 @@ export function AppLayout() {
   const [needReceive, setNeedReceive] = useState(!!auth?.client?.requireBarcodeReceive);
   // Workflow step screens show only for steps a test-group workflow uses.
   const [stepsInUse, setStepsInUse] = useState([]);
-  const [radiologyOn, setRadiologyOn] = useState(false); // the lab has Is Radiology tests
+  const [radiologyOn, setRadiologyOn] = useState(false); // Chief Admin switched the Radiology module on
   const links = getNavLinks(auth?.user)
-    .filter((l) => !l.radiology || radiologyOn)
+    .filter((l) => !l.radiology || radiologyOn) // the lab's Radiology module (Chief Admin)
     .filter((l) => l.key !== 'barcode-receive' || needReceive || stepsInUse.includes('BARCODE_RECEIVE'))
     .filter((l) => !l.step || stepsInUse.includes(l.step));
   // Collapsed = icons only; remembered on this computer.

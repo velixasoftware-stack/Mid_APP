@@ -3,7 +3,7 @@ const {
   sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient, ClientWorkflow,
   ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation, ClientTestProcessingLocation, RadiologyOrder,
 } = require('../models');
-const { modalityOf, slotProblem, tokenFor } = require('../utils/radiology');
+const { modalityOf, slotProblem, tokenFor, radiologyOn } = require('../utils/radiology');
 const { locationWhere, sessionLocationId, applyLocationPrices, processingLocationsFor, barcodeReceiveRequired } = require('../utils/location');
 const { workflowFor, startFields, nextStep } = require('../utils/workflow');
 
@@ -210,7 +210,8 @@ async function createBill(req, res) {
   // Radiology tests (Test Master "Is Radiology") go to the Radiology module and
   // each needs its booked date and slot (picked with the calendar at billing).
   const lineTests = await TestMaster.findAll({ where: { id: lines.map((l) => l.testId) }, attributes: ['id', 'testName', 'category', 'isRadiology'] });
-  const radTests = new Map(lineTests.filter((x) => x.isRadiology).map((x) => [x.id, x]));
+  const radOn = await radiologyOn(clientId); // module off: they bill like any other test
+  const radTests = new Map(lineTests.filter((x) => radOn && x.isRadiology).map((x) => [x.id, x]));
   const radSlots = req.body.radiologySlots && typeof req.body.radiologySlots === 'object' ? req.body.radiologySlots : {};
   const slotUse = new Map(); // the same bill taking one slot twice
   for (const l of lines) {
@@ -455,7 +456,8 @@ async function addBillItem(req, res) {
 
   // A radiology test needs its date and slot ({ slot: { date, time } }).
   const radSlot = req.body.slot || null;
-  if (priceRow.TestMaster?.isRadiology) {
+  const isRad = !!priceRow.TestMaster?.isRadiology && await radiologyOn(clientId);
+  if (isRad) {
     const problem = await slotProblem(clientId, bill.locationId, modalityOf(priceRow.TestMaster), radSlot);
     if (problem) return res.status(400).json({ message: `${priceRow.TestMaster.testName}: ${problem}` });
   }
@@ -471,7 +473,7 @@ async function addBillItem(req, res) {
       billId: bill.id, testId, price, originalPrice: Number(priceRow.price),
     }, { transaction: t });
 
-    if (priceRow.TestMaster?.isRadiology) {
+    if (isRad) {
       // Radiology test added to an order: booked like at billing.
       const modality = modalityOf(priceRow.TestMaster);
       const tokenNo = await tokenFor(clientId, bill.locationId, bill.id, radSlot.date, t);
@@ -877,8 +879,8 @@ async function billingSettingsJson(client) {
     barcodeReceiveActive: await barcodeReceiveRequired(client.id),
     // Tests routed to another location: the Sample Send step (collection center -> processing center).
     sampleSendActive: (await ClientTestProcessingLocation.count({ where: { clientId: client.id } })) > 0,
-    // Any test with Test Master "Is Radiology": the Radiology menu and the billing calendar.
-    radiologyActive: (await TestMaster.count({ where: { clientId: client.id, isRadiology: true } })) > 0,
+    // Radiology module (Chief Admin switches it on per lab): the Radiology menu and the billing calendar.
+    radiologyActive: !!client.radiologyEnabled,
     // Steps any test-group workflow uses - the menu shows those step screens.
     workflowStepsInUse: [...new Set((await ClientWorkflow.findAll({ where: { clientId: client.id }, attributes: ['steps'] })).flatMap((w) => w.steps || []))],
   };

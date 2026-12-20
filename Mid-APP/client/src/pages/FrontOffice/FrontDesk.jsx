@@ -40,6 +40,7 @@ export default function FrontDesk() {
   const [barcodes, setBarcodes] = useState({}); // { [testId]: barcode } - optional, per test
   // Radiology tests: the booked date + slot per test ({ [testId]: { date, time } }) - required.
   const [radSlots, setRadSlots] = useState({});
+  const [radOn, setRadOn] = useState(false); // the lab's Radiology module (Chief Admin)
   const [slotFor, setSlotFor] = useState(null); // { testId, testName } - picker open
   const [testQuery, setTestQuery] = useState('');
   const [showTestResults, setShowTestResults] = useState(false);
@@ -74,7 +75,7 @@ export default function FrontDesk() {
     api.get('/billing/test-prices').then((r) => setPrices(r.data));
     api.get('/billing/packages').then((r) => setPackages(r.data)).catch(() => setPackages([]));
     api.get('/billing/payors').then((r) => setPayors(r.data));
-    api.get('/billing-settings').then((r) => setGstPercent(String(r.data.defaultGstPercent ?? 0)));
+    api.get('/billing-settings').then((r) => { setGstPercent(String(r.data.defaultGstPercent ?? 0)); setRadOn(!!r.data.radiologyActive); });
   }, []);
 
   useEffect(() => {
@@ -284,8 +285,8 @@ export default function FrontDesk() {
     }
     // Every radiology test needs its date and slot.
     const radTestsOnBill = [
-      ...selectedPrices.filter((p) => p.TestMaster?.isRadiology).map((p) => ({ id: p.testId, name: p.TestMaster.testName })),
-      ...chosenPackages.flatMap((pkg) => pkg.TestMasters.filter((t) => t.isRadiology).map((t) => ({ id: t.id, name: t.testName }))),
+      ...selectedPrices.filter((p) => radOn && p.TestMaster?.isRadiology).map((p) => ({ id: p.testId, name: p.TestMaster.testName })),
+      ...chosenPackages.flatMap((pkg) => pkg.TestMasters.filter((t) => radOn && t.isRadiology).map((t) => ({ id: t.id, name: t.testName }))),
     ];
     const noSlot = radTestsOnBill.find((t) => !radSlots[t.id]);
     if (noSlot) {
@@ -530,7 +531,7 @@ export default function FrontDesk() {
                     <div className="selected-item-row" key={`pkg-${pkg.id}-t-${t.id}`} style={{ paddingLeft: 28, background: '#f8fafc' }}>
                       <span style={{ fontSize: 13 }}>↳ {t.testName}</span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        {t.isRadiology ? slotButton(t.id, t.testName) : (
+                        {radOn && t.isRadiology ? slotButton(t.id, t.testName) : (
                         <input
                           value={barcodes[t.id] || ''}
                           onChange={(e) => setBarcode(t.id, e.target.value)}
@@ -546,9 +547,9 @@ export default function FrontDesk() {
               ))}
               {selectedPrices.map((p) => (
                 <div className="selected-item-row" key={p.id}>
-                  <span>{p.TestMaster?.testName}{p.TestMaster?.isRadiology && <span className="rad-tag">Radiology</span>}</span>
+                  <span>{p.TestMaster?.testName}{radOn && p.TestMaster?.isRadiology && <span className="rad-tag">Radiology</span>}</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {p.TestMaster?.isRadiology ? slotButton(p.testId, p.TestMaster.testName) : (
+                    {radOn && p.TestMaster?.isRadiology ? slotButton(p.testId, p.TestMaster.testName) : (
                     <input
                       value={barcodes[p.testId] || ''}
                       onChange={(e) => setBarcode(p.testId, e.target.value)}

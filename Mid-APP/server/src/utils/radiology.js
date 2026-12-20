@@ -108,6 +108,14 @@ async function tokenFor(clientId, locationId, billId, date, transaction) {
   return (Number(max) || 0) + 1;
 }
 
+/** The Chief Admin switched the Radiology module on for this lab. */
+async function radiologyOn(clientId) {
+  const { Client } = require('../models'); // eslint-disable-line global-require
+  const c = await Client.findByPk(clientId, { attributes: ['radiologyEnabled'] });
+  return !!c?.radiologyEnabled;
+}
+
 module.exports = {
+  radiologyOn,
   DEFAULTS, istToday, modalityOf, modalitySetup, daySlots, slotsFor, slotProblem, tokenFor, toMin,
 };
