@@ -1,5 +1,5 @@
 const { Op } = require('sequelize');
-const { Bill, BillItem, Sample, Report, Refund, BillDiscount } = require('../models');
+const { Bill, BillItem, Sample, Report, Refund, BillDiscount, DuePayment } = require('../models');
 const { locationWhere } = require('../utils/location');
 const { financeOwnOnly } = require('../utils/financeScope');
 const { screensForUser } = require('./roleScreen.controller');
@@ -61,7 +61,7 @@ async function home(req, res) {
     Bill.findAll({
       where: { clientId, ...loc, ...mine, createdAt: { [Op.gte]: weekStart } },
       attributes: ['id', 'patientId', 'paidAmount', 'createdAt'],
-      include: [{ model: BillItem, attributes: ['id', 'status'] }],
+      include: [{ model: BillItem, attributes: ['id', 'status'] }, ...(ownOnly ? [DuePayment, Refund, BillDiscount] : [])],
     }),
     Sample.findAll({ where: { clientId, ...loc, createdAt: { [Op.gte]: today } }, attributes: ['status'] }),
     Sample.count({ where: { clientId, ...loc, createdAt: { [Op.gte]: yesterday, [Op.lt]: today }, status: { [Op.ne]: 'CANCELLED' } } }),
@@ -83,6 +83,26 @@ async function home(req, res) {
     d.collected += Number(b.paidAmount) || 0;
     if (b.patientId) d.patients.add(b.patientId);
     d.tests += (b.BillItems || []).filter((i) => i.status !== 'CANCELLED').length;
+  }
+  // Own figures: what this user collected each day - at billing on their bills, plus dues
+  // they collected on anyone's bill, less refunds they paid back.
+  if (ownOnly) {
+    const actor = req.user.actor;
+    const sum = (list, fn) => (list || []).reduce((a, x) => a + fn(x), 0);
+    for (const d of byDay.values()) d.collected = 0;
+    for (const b of bills) {
+      const d = byDay.get(istKey(b.createdAt));
+      if (!d) continue;
+      const paidBack = sum((b.BillDiscounts || []).filter((x) => !x.cancelledAt), (x) => Number(x.amount) - Number(x.fromDueAmount || 0));
+      d.collected += Number(b.paidAmount) - sum(b.DuePayments, (x) => Number(x.amount)) + sum(b.Refunds, (x) => Number(x.amount)) + paidBack;
+    }
+    const inLab = { model: Bill, attributes: [], where: { clientId, ...loc } };
+    const [myDues, myRefunds] = await Promise.all([
+      DuePayment.findAll({ where: { createdBy: actor, createdAt: { [Op.gte]: weekStart } }, include: [inLab], attributes: ['amount', 'createdAt'] }),
+      Refund.findAll({ where: { createdBy: actor, createdAt: { [Op.gte]: weekStart } }, include: [inLab], attributes: ['amount', 'createdAt'] }),
+    ]);
+    for (const x of myDues) { const d = byDay.get(istKey(x.createdAt)); if (d) d.collected += Number(x.amount); }
+    for (const x of myRefunds) { const d = byDay.get(istKey(x.createdAt)); if (d) d.collected -= Number(x.amount); }
   }
   const t = byDay.get(todayKey);
   const y = byDay.get(yesterdayKey);
@@ -106,7 +126,7 @@ async function home(req, res) {
     postDiscount: sum((b) => (b.BillDiscounts || []).filter((d) => !d.cancelledAt).reduce((a, d) => a + Number(d.amount), 0)),
     tax: sum((b) => Number(b.taxAmount)),
     net: sum((b) => Number(b.totalAmount) - Number(b.discount) + Number(b.taxAmount)),
-    collected: sum((b) => Number(b.paidAmount)),
+    collected: ownOnly ? Math.round(t.collected * 100) / 100 : sum((b) => Number(b.paidAmount)), // own: what this user collected today
     refunded: sum((b) => (b.Refunds || []).reduce((a, r) => a + Number(r.amount), 0)),
     cancelledTests: todayBills.reduce((a, b) => a + (b.BillItems || []).filter((i) => i.status === 'CANCELLED').length, 0),
     outstanding: sum((b) => Number(b.dueAmount) || 0),

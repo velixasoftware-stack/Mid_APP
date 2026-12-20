@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import MoneyTabs from './MoneyTabs';
 import { downloadFile } from '../../utils/download';
 import { Icon } from '../../components/Icons';
 import { formatDateDMY } from '../../utils/format';
@@ -191,6 +192,7 @@ function defaultRange() {
 export default function Reports() {
   // Money figures cover only this user's own bills unless they may see everyone's (Finance: All Users).
   const { auth } = useAuth();
+  const [movements, setMovements] = useState(null); // Due Collected / Post Discount / Refunds / Cancellations tabs
   const ownOnly = !auth?.user?.isAdmin && !(auth?.user?.screens || []).includes('finance-all');
   const [fromDate, setFromDate] = useState(() => defaultRange().from);
   const [toDate, setToDate] = useState(() => defaultRange().to);
@@ -220,6 +222,7 @@ export default function Reports() {
   useEffect(() => {
     api.get('/reports/collection-summary', { params: dateParams }).then((r) => setCollection(r.data));
     api.get('/reports/outstanding', { params: dateParams }).then((r) => setOutstanding(r.data));
+    api.get('/reports/money-movements', { params: dateParams }).then((r) => setMovements(r.data)).catch(() => setMovements(null));
     api.get('/reports/lab-summary', { params: dateParams }).then((r) => setLabSummary(r.data));
     api.get('/reports/test-wise-revenue', { params: dateParams }).then((r) => setTestRevenue(r.data));
     api.get('/reports/report-status', { params: dateParams }).then((r) => setReportStatus(r.data));
@@ -427,6 +430,8 @@ export default function Reports() {
         </table>
       </div>
 
+      <MoneyTabs movements={movements} outstanding={outstanding} />
+
       <div className="card">
         <h3>Lab Summary</h3>
         <div className="kpi-row compact">
@@ -454,22 +459,6 @@ export default function Reports() {
           <tbody>
             {testRevenue.map((t) => <tr key={t.testCode}><td>{t.testCode}</td><td>{t.testName}</td><td>{t.count}</td><td>₹{t.revenue}</td></tr>)}
             {testRevenue.length === 0 && <tr><td colSpan={4}>No data.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="card">
-        <h3>Outstanding Amounts</h3>
-        <table>
-          <thead><tr><th>Bill No</th><th>Patient</th><th>Total</th><th>Discount</th><th>Paid</th><th>Refunded</th><th>Post-Billing Discount</th><th>Outstanding</th></tr></thead>
-          <tbody>
-            {outstanding.map((o) => (
-              <tr key={o.billNo}>
-                <td>{o.billNo}</td><td>{o.patient}</td><td>₹{o.totalAmount}</td><td>₹{o.discount || 0}</td><td>₹{o.paidAmount}</td>
-                <td>₹{o.refundedAmount || 0}</td><td>₹{o.postDiscountAmount || 0}</td><td>₹{o.outstanding}</td>
-              </tr>
-            ))}
-            {outstanding.length === 0 && <tr><td colSpan={8}>No outstanding bills.</td></tr>}
           </tbody>
         </table>
       </div>

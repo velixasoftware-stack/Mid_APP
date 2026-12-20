@@ -70,6 +70,7 @@ async function authenticate(req, res, next) {
         .map((r) => ({ name: r.name, clientId: r.clientId, screens: r.screens || [] })),
       locationId: ownLocation || payload.locationId || null,
       locationFilter: ownLocation,
+      actor: `${user.username} (${user.Client.clientCode})`, // as saved in createdBy
     };
     return runWithActor(`${user.username} (${user.Client.clientCode})`, next);
   }

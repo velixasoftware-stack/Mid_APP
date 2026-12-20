@@ -5,7 +5,7 @@ const {
   ReferralDoctor, Package,
 } = require('../models');
 const { locationWhere } = require('../utils/location');
-const { ownBillsWhere } = require('../utils/financeScope');
+const { ownBillsWhere, ownActor } = require('../utils/financeScope');
 
 /** Sum of everything refunded on a bill - already cancelled & paid back, so it must
  * never be counted as still "outstanding"/due from the patient. */
@@ -145,6 +145,48 @@ async function transactions(req, res) {
 }
 
 // GET /api/reports/collection-summary?from=&to=
+/**
+ * GET /api/reports/money-movements?from&to - everything done with money in the
+ * period, by the date it was done: due payments collected, post-billing
+ * discounts, refunds, cancelled tests and fully cancelled bills. Users limited
+ * to their own finance see only what they did themselves.
+ */
+async function moneyMovements(req, res) {
+  const { clientId } = req.user;
+  const { from, to } = req.query;
+  const when = dateRangeWhere(from, to).createdAt;
+  const actor = ownActor(req);
+  const by = actor ? { createdBy: actor } : {};
+  const billWhere = { clientId, ...reportLocationWhere(req) };
+  const billInc = { model: Bill, where: billWhere, attributes: ['id', 'billNo', 'createdAt'], include: [{ model: Patient, attributes: ['name', 'umr'] }] };
+  const at = (x) => ({ ...(when ? { createdAt: when } : {}), ...by, ...x });
+  const [dues, discounts, refunds, cancelledItems] = await Promise.all([
+    DuePayment.findAll({ where: at(), include: [billInc], order: [['createdAt', 'DESC']] }),
+    BillDiscount.findAll({ where: at(), include: [billInc], order: [['createdAt', 'DESC']] }),
+    Refund.findAll({ where: at(), include: [billInc, { model: BillItem, attributes: ['id'], include: [{ model: TestMaster, attributes: ['testName'] }] }], order: [['createdAt', 'DESC']] }),
+    BillItem.findAll({
+      where: { status: 'CANCELLED', ...(when ? { updatedAt: when } : {}), ...(actor ? { updatedBy: actor } : {}) },
+      include: [{ ...billInc, include: [...billInc.include, { model: BillItem, attributes: ['status'] }] }, { model: TestMaster, attributes: ['testName'] }],
+      order: [['updatedAt', 'DESC']],
+    }),
+  ]);
+  const head = (x) => ({ date: x.createdAt, billNo: x.Bill?.billNo, patient: x.Bill?.Patient?.name, umr: x.Bill?.Patient?.umr, by: x.createdBy });
+  const billsCancelled = new Map();
+  for (const i of cancelledItems) {
+    if ((i.Bill?.BillItems || []).every((x) => x.status === 'CANCELLED') && !billsCancelled.has(i.Bill.id)) {
+      billsCancelled.set(i.Bill.id, { date: i.updatedAt, billNo: i.Bill.billNo, patient: i.Bill.Patient?.name, umr: i.Bill.Patient?.umr, tests: i.Bill.BillItems.length, by: i.updatedBy });
+    }
+  }
+  return res.json({
+    scope: actor ? 'own' : 'all',
+    dues: dues.map((d) => ({ ...head(d), amount: Number(d.amount), mode: d.mode, reference: d.reference || null })),
+    discounts: discounts.map((d) => ({ ...head(d), amount: Number(d.amount), fromDue: Number(d.fromDueAmount || 0), mode: d.mode, reason: d.reason, cancelled: !!d.cancelledAt })),
+    refunds: refunds.map((r) => ({ ...head(r), test: r.BillItem?.TestMaster?.testName || null, amount: Number(r.amount), mode: r.mode, reason: r.reason || null })),
+    testCancellations: cancelledItems.map((i) => ({ date: i.updatedAt, billNo: i.Bill?.billNo, patient: i.Bill?.Patient?.name, umr: i.Bill?.Patient?.umr, test: i.TestMaster?.testName, price: Number(i.price), by: i.updatedBy })),
+    billCancellations: [...billsCancelled.values()],
+  });
+}
+
 async function collectionSummary(req, res) {
   const { clientId } = req.user;
   const { from, to } = req.query;
@@ -155,12 +197,18 @@ async function collectionSummary(req, res) {
   const totalCollected = bills.reduce((s, b) => s + Number(b.paidAmount), 0);
   const totalRefunded = bills.reduce((s, b) => s + refundedTotal(b), 0);
   const totalPostDiscount = bills.reduce((s, b) => s + postDiscountTotal(b), 0);
+  // Own figures: what this user collected / paid back - on anyone's bill (a due collected on another's bill counts).
+  let own = null;
+  if (ownActor(req)) {
+    const { byUser } = await buildPaymentBreakdown(clientId, rangeFor(req, from, to), ownActor(req));
+    own = byUser.reduce((a, u) => ({ collected: a.collected + u.collected, refunded: a.refunded + u.refunded }), { collected: 0, refunded: 0 });
+  }
 
   return res.json({
     billCount: bills.length,
     totalBilled,
-    totalCollected,
-    totalRefunded,
+    totalCollected: own ? own.collected : totalCollected,
+    totalRefunded: own ? own.refunded : totalRefunded,
     totalPostDiscount,
     totalDiscount,
     totalTax,
@@ -296,8 +344,33 @@ function actorName(actor) {
  * refunds and post-billing discounts handed back (under the mode they were
  * paid back in).
  */
-async function buildPaymentBreakdown(clientId, range) {
+// onlyActor: count only what that user did (collected at billing, dues collected,
+// refunds and discounts paid back) - e.g. a due they collected on someone else's bill.
+async function buildPaymentBreakdown(clientId, range, onlyActor = null) {
+  // Money taken at billing belongs to the bill's day; a due, refund or paid-back
+  // discount belongs to the day it was done - so a due collected today on last
+  // week's bill is today's collection, by whoever collected it.
+  const span = range.createdAt || null;
+  const inSpan = (d) => {
+    if (!span) return true;
+    const t = new Date(d).getTime();
+    return (span[Op.gte] === undefined || t >= span[Op.gte].getTime()) && (span[Op.lt] === undefined || t < span[Op.lt].getTime());
+  };
+  const { createdAt: _skip, ...placeWhere } = range;
   const bills = await Bill.findAll({ where: { clientId, ...range }, include: [Refund, BillDiscount, DuePayment] });
+  if (span) {
+    const seen = new Set(bills.map((b) => b.id));
+    const moved = new Set();
+    for (const M of [DuePayment, Refund, BillDiscount]) {
+      const rows = await M.findAll({ attributes: ['billId'], where: { createdAt: span, ...(onlyActor ? { createdBy: onlyActor } : {}) }, raw: true });
+      rows.forEach((r) => { if (!seen.has(r.billId)) moved.add(r.billId); });
+    }
+    if (moved.size) {
+      const older = await Bill.findAll({ where: { clientId, ...placeWhere, id: { [Op.in]: [...moved] } }, include: [Refund, BillDiscount, DuePayment] });
+      older.forEach((b) => { b.outsideRange = true; bills.push(b); });
+    }
+  }
+  const mine = (actor) => !onlyActor || actor === onlyActor;
 
   const modes = new Map();
   const mode = (name) => {
@@ -325,15 +398,17 @@ async function buildPaymentBreakdown(clientId, range) {
       + paidBack.reduce((s, d) => s + d.back, 0);
     const billMode = b.paymentMode || (b.payorId ? 'Credit (Payor)' : 'Not specified');
 
-    const u = user(actorName(b.createdBy));
+    const u = b.outsideRange ? null : user(actorName(b.createdBy));
+    if (u) {
     u.bills += 1;
     u.gross += Number(b.totalAmount);
     u.discount += Number(b.discount);
     u.tax += Number(b.taxAmount);
     u.net += Number(b.totalAmount) - Number(b.discount) + Number(b.taxAmount);
     u.outstanding += Number(b.dueAmount) || 0;
+    }
 
-    if (atBilling > 0.004) {
+    if (u && atBilling > 0.004 && mine(b.createdBy)) {
       const split = Array.isArray(b.payments) && b.payments.length ? b.payments : null;
       if (split) {
         // A split payment (600 UPI + 400 Cash) counts under each of its modes.
@@ -346,14 +421,17 @@ async function buildPaymentBreakdown(clientId, range) {
       u.collected += atBilling;
     }
     for (const d of dues) {
+      if (!mine(d.createdBy) || !inSpan(d.createdAt)) continue;
       const m = mode(d.mode || 'Not specified'); m.payments += 1; m.collected += Number(d.amount);
       user(actorName(d.createdBy)).collected += Number(d.amount);
     }
     for (const r of refunds) {
+      if (!mine(r.createdBy) || !inSpan(r.createdAt)) continue;
       mode(r.mode || 'Not specified').refunded += Number(r.amount);
       user(actorName(r.createdBy)).refunded += Number(r.amount);
     }
     for (const d of paidBack) {
+      if (!mine(d.createdBy) || !inSpan(d.createdAt)) continue;
       mode(d.mode || 'Not specified').refunded += d.back;
       user(actorName(d.createdBy)).refunded += d.back;
     }
@@ -363,7 +441,9 @@ async function buildPaymentBreakdown(clientId, range) {
   const byMode = [...modes.values()]
     .map((m) => ({ ...m, collected: round(m.collected), refunded: round(m.refunded), net: round(m.collected - m.refunded) }))
     .sort((a, b) => b.net - a.net);
+  // Someone who sees only their own money gets only their own row.
   const byUser = [...users.values()]
+    .filter((u) => !onlyActor || u.user === actorName(onlyActor))
     .map((u) => Object.fromEntries(Object.entries(u).map(([k, v]) => [k, typeof v === 'number' ? round(v) : v])))
     .sort((a, b) => b.net - a.net || a.user.localeCompare(b.user));
   return { byMode, byUser };
@@ -373,7 +453,7 @@ async function buildPaymentBreakdown(clientId, range) {
 async function paymentBreakdown(req, res) {
   const { clientId } = req.user;
   const { from, to } = req.query;
-  return res.json(await buildPaymentBreakdown(clientId, billRangeFor(req, from, to)));
+  return res.json(await buildPaymentBreakdown(clientId, rangeFor(req, from, to), ownActor(req)));
 }
 
 // GET /api/reports/report-status?from=&to=
@@ -470,7 +550,7 @@ async function exportReport(req, res) {
     'Collected At': s.collectedAt,
   })));
 
-  const { byMode, byUser } = await buildPaymentBreakdown(clientId, billRange);
+  const { byMode, byUser } = await buildPaymentBreakdown(clientId, range, ownActor(req));
   const locationRows = (await buildLocationWise(req, billRange)).map((r) => ({
     Location: r.location + (r.isMain ? ' (Main)' : ''), Bills: r.bills, Gross: r.gross, Discount: r.discount, GST: r.tax,
     Net: r.net, Collected: r.collected, Refunded: r.refunded, Outstanding: r.outstanding,
@@ -609,6 +689,7 @@ async function doctorWise(req, res) {
 }
 
 module.exports = {
+  moneyMovements,
   transactions, collectionSummary, outstanding, labSummary, labDetails, testWiseRevenue, reportStatusCounts, exportReport,
   paymentBreakdown, locationWise, doctorWise,
 };

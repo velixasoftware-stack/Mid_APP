@@ -16,7 +16,10 @@ async function setFinanceScope(req, res, next) {
   try { req.financeOwnOnly = await financeOwnOnly(req); next(); } catch (e) { next(e); }
 }
 
+/** The "done by" text of the signed-in user when their finance is limited to their own work, else null. */
+const ownActor = (req) => (req.financeOwnOnly ? req.user.actor : null);
+
 /** Bill where-clause part: only this user's bills when finance is limited to their own. */
 const ownBillsWhere = (req) => (req.financeOwnOnly ? { createdByUserId: req.user.id } : {});
 
-module.exports = { financeOwnOnly, setFinanceScope, ownBillsWhere };
+module.exports = { financeOwnOnly, setFinanceScope, ownBillsWhere, ownActor };
