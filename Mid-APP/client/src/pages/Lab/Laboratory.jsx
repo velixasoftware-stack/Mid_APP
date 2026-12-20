@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import StageWorklist from './StageWorklist';
 import ResultDesk from './ResultDesk';
+import CollectionDesk from './CollectionDesk';
 import BarcodeReceive from './BarcodeReceive';
 import api from '../../api/client';
 import { getLabelConfig, printLabels } from '../../utils/labelPrint';
@@ -142,7 +143,7 @@ function matchesSearch(sample, q) {
 // shows when a test-group workflow uses the step and the user's role has its
 // screen (Admin sees every tab).
 const STEP_TABS = [
-  { key: 'COLLECTION', label: 'Sample Collection', screen: 'wf-collection', alsoLab: true },
+  { key: 'COLLECTION', label: 'Sample Collection', screen: 'wf-collection', alsoLab: true, always: true },
   { key: 'ACCESSION', label: 'Accession', screen: 'wf-accession' },
   { key: 'BARCODE_RECEIVE', label: 'Barcode Receive', screen: 'barcode-receive', alsoLab: true },
   { key: 'GROSSING', label: 'Grossing', screen: 'wf-grossing' },
@@ -192,7 +193,8 @@ export default function Laboratory() {
       {current.key === 'ALL' && <LabAllTests />}
       {current.key === 'BARCODE_RECEIVE' && <BarcodeReceive />}
       {['RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(current.key) && <ResultDesk key={current.key} stage={current.key} />}
-      {['COLLECTION', 'ACCESSION', 'GROSSING'].includes(current.key) && <StageWorklist key={current.key} stage={current.key} />}
+      {current.key === 'COLLECTION' && <CollectionDesk />}
+      {['ACCESSION', 'GROSSING'].includes(current.key) && <StageWorklist key={current.key} stage={current.key} />}
     </div>
   );
 }
