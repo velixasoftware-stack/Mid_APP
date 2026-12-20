@@ -359,20 +359,23 @@ export default function AppHome() {
       {stats === false && <p className="error-text">Could not load today&apos;s figures.</p>}
 
       <section className="vh-stats">
-        <StatTile tone="blue" icon={I.users} label="Patients Today" value={count(s.patientsToday?.value)} change={s.patientsToday?.change} />
-        <StatTile tone="purple" icon={I.flask} label="Tests Today" value={count(s.testsToday?.value)} change={s.testsToday?.change} />
+        {/* Each figure only for roles allowed to see it (the server leaves the others out). */}
+        {s.patientsToday !== null && <StatTile tone="blue" icon={I.users} label="Patients Today" value={count(s.patientsToday?.value)} change={s.patientsToday?.change} />}
+        {s.testsToday !== null && <StatTile tone="purple" icon={I.flask} label="Tests Today" value={count(s.testsToday?.value)} change={s.testsToday?.change} />}
         {s.collectionsToday !== null && (
           <StatTile tone="green" icon={I.rupee} label="Collections Today" value={money(s.collectionsToday?.value)} change={s.collectionsToday?.change} />
         )}
-        <StatTile tone="pink" icon={I.clipboard} label="Pending Results" value={count(s.pendingResults?.value)} note="Awaiting results" />
-        <StatTile tone="amber" icon={I.released} label="Reports Released" value={count(s.reportsReleased?.value)} change={s.reportsReleased?.change} />
+        {s.pendingResults !== null && <StatTile tone="pink" icon={I.clipboard} label="Pending Results" value={count(s.pendingResults?.value)} note="Awaiting results" />}
+        {s.reportsReleased !== null && <StatTile tone="amber" icon={I.released} label="Reports Released" value={count(s.reportsReleased?.value)} change={s.reportsReleased?.change} />}
       </section>
 
-      <section className={`vh-panels${s.collectionsTrend ? '' : ' vh-panels-2'}`}>
-        <div className="vh-panel">
-          <h3>Test Status <span>Today</span></h3>
-          <Donut status={s.testStatus} />
-        </div>
+      <section className={`vh-panels${[s.testStatus, s.collectionsTrend].filter((x) => x !== null && x !== undefined).length === 2 ? '' : [s.testStatus, s.collectionsTrend].some((x) => x) ? ' vh-panels-2' : ' vh-panels-1'}`}>
+        {s.testStatus !== null && (
+          <div className="vh-panel">
+            <h3>Test Status <span>Today</span></h3>
+            <Donut status={s.testStatus} />
+          </div>
+        )}
         {s.collectionsTrend && (
           <div className="vh-panel">
             <h3>Collections Trend <span>(Last 7 Days)</span></h3>

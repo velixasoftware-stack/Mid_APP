@@ -197,8 +197,11 @@ export default function Users() {
 
           <div style={{ margin: '14px 0 12px' }}>
             <span style={{ fontWeight: 600, fontSize: 13 }}>Roles</span>
+            <span className="cell-sub" style={{ marginLeft: 8 }}>Create more roles, with their screens, in Roles &amp; Screens.</span>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', marginTop: 6 }}>
-              {roles.map((r) => (
+              {/* Your own roles (Roles & Screens) plus ADMIN, MARKETING and MASTER_MANAGER. The other
+                  built-in roles show only on a user who already has one, so it can be kept or removed. */}
+              {roles.filter((r) => !r.builtIn || ['ADMIN', 'MARKETING', 'MASTER_MANAGER'].includes(r.name) || form.roleIds.includes(r.id)).map((r) => (
                 <label key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 400 }}>
                   <input type="checkbox" style={{ width: 'auto' }} checked={form.roleIds.includes(r.id)} onChange={() => toggle('roleIds', r.id)} />
                   {r.name}{!r.builtIn && <span className="cell-sub"> (your role)</span>}

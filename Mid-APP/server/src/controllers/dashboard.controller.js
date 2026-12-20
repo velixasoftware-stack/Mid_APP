@@ -43,6 +43,11 @@ async function home(req, res) {
 
   const access = req.user.screenAccess || await screensForUser(req.user);
   const seesMoney = access.isAdmin || access.screens.includes('billing') || access.screens.includes('reports');
+  // Lab figures (tests, pending results, released reports, test status) only for roles with a lab screen.
+  const LAB_SCREENS = ['lab', 'pending-tests', 'barcode-receive', 'reports', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'];
+  const seesLab = access.isAdmin || access.screens.some((k) => LAB_SCREENS.includes(k));
+  // Patient count: front office or lab.
+  const seesPatients = seesMoney || seesLab || access.screens.includes('orders');
 
   const [bills, samplesToday, samplesYesterday, pendingNow, releasedToday, releasedYesterday, todayBills] = await Promise.all([
     Bill.findAll({
@@ -100,12 +105,12 @@ async function home(req, res) {
   } : null;
   return res.json({
     revenue,
-    patientsToday: { value: t.patients.size, change: change(t.patients.size, y.patients.size) },
-    testsToday: { value: testsToday, change: change(testsToday, samplesYesterday) },
+    patientsToday: seesPatients ? { value: t.patients.size, change: change(t.patients.size, y.patients.size) } : null,
+    testsToday: seesLab ? { value: testsToday, change: change(testsToday, samplesYesterday) } : null,
     collectionsToday: seesMoney ? { value: round(t.collected), change: change(t.collected, y.collected) } : null,
-    pendingResults: { value: pendingNow },
-    reportsReleased: { value: releasedToday, change: change(releasedToday, releasedYesterday) },
-    testStatus: status,
+    pendingResults: seesLab ? { value: pendingNow } : null,
+    reportsReleased: seesLab ? { value: releasedToday, change: change(releasedToday, releasedYesterday) } : null,
+    testStatus: seesLab ? status : null,
     collectionsTrend: seesMoney ? days.map((d) => ({ date: d, amount: round(byDay.get(d).collected) })) : null,
   });
 }
