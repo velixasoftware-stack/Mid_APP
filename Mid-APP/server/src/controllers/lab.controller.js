@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { Op } = require('sequelize');
 const {
-  sequelize, Sample, BillItem, TestMaster, ParameterMaster, Result, Report, Bill, Patient, Client,
+  sequelize, Sample, SampleBatch, BillItem, TestMaster, ParameterMaster, Result, Report, Bill, Patient, Client,
   ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen, ClientLocation,
 } = require('../models');
 const { sampleLocationWhere, barcodeReceiveRequired } = require('../utils/location');
@@ -12,7 +12,7 @@ const { queueReportReadyIfComplete } = require('../utils/clientNotify');
 const { buildReportPdf } = require('../utils/reportPdf');
 const { accreditationAtRelease } = require('../utils/accreditation');
 const {
-  STEP_LABEL, STEP_SCREEN, nextStep, stageOf, workflowFor,
+  STEP_LABEL, STEP_SCREEN, nextStep, stageOf, workflowFor, needsSend, awaitingReceipt,
 } = require('../utils/workflow');
 
 // ---- Test-group workflows (utils/workflow.js) ----
@@ -37,6 +37,9 @@ async function canDoStep(req, step) {
 /** Refuses a workflow action on a sample not at `step` (or a user without its screen). Returns a message or null. */
 async function workflowBlock(req, sample, step) {
   if (!isWorkflow(sample)) return null;
+  // Processed at another location: it must be sent there first (Sample Send).
+  if (step !== 'COLLECTION' && needsSend(sample)) return 'Send this sample to its processing location first (Sample Send)';
+  if (!['COLLECTION', 'BARCODE_RECEIVE'].includes(step) && awaitingReceipt(sample)) return 'Receive this sample first (Sample Receiving) - it was sent from the collection center';
   if (sample.currentStep !== step) {
     return `This test is at ${stepName(sample.currentStep)} now, not ${stepName(step)}`;
   }
@@ -45,6 +48,7 @@ async function workflowBlock(req, sample, step) {
 }
 const { sortParameters, sortResultsByParameter } = require('../utils/parameterOrder');
 const { getCurrentActor } = require('../utils/auditContext');
+const { refreshBatches } = require('./sampleSend.controller');
 const { fastingPostLunchConflict } = require('../utils/testType');
 const { applyClientRanges } = require('../utils/clientRanges');
 const { hiddenKey, hiddenParameterKeys } = require('../utils/hiddenParameters');
@@ -170,6 +174,12 @@ async function listSamples(req, res) {
     s.canRevoke = !revokeBlockReason(s);
     s.stage = stageOf(s, needReceive); // the step it is at (workflow or original flow)
   }
+  // Sample Send: the bunch each sample came in (Sample Receiving searches by it).
+  const batchIds = [...new Set(withRanges.map((s) => s.sampleBatchId).filter(Boolean))];
+  if (batchIds.length) {
+    const sendNo = new Map((await SampleBatch.findAll({ where: { id: batchIds }, attributes: ['id', 'sendNo'], raw: true })).map((b) => [b.id, b.sendNo]));
+    for (const s of withRanges) s.sendNo = sendNo.get(s.sampleBatchId) || null;
+  }
   // Multi-location labs: where each sample was collected and where it is processed.
   const locations = await ClientLocation.findAll({ where: { clientId }, attributes: ['id', 'name'] });
   if (locations.length > 1) {
@@ -254,27 +264,49 @@ async function receiveSamples(req, res) {
   const { clientId } = req.user;
   const barcodes = [...new Set((req.body.barcodes || []).map((b) => String(b || '').trim()).filter(Boolean))];
   const ids = [...new Set((req.body.sampleIds || []).map(Number).filter(Boolean))];
-  if (barcodes.length === 0 && ids.length === 0) return res.status(400).json({ message: 'Scan or enter a barcode' });
+  if (barcodes.length === 0 && ids.length === 0) return res.status(400).json({ message: 'Scan or enter a barcode, order number or Send No' });
 
   // Received at the location that processes the test.
   const where = { clientId, ...sampleLocationWhere(req, 'processing') };
+  const include = [{ model: BillItem, attributes: ['id', 'status'], include: [{ model: TestMaster, attributes: ['testName'] }, { model: Bill, attributes: ['billNo'], include: [{ model: Patient, attributes: ['name'] }] }] }];
   const or = [];
   if (barcodes.length) or.push({ barcode: barcodes });
   if (ids.length) or.push({ id: ids });
-  const samples = await Sample.findAll({
-    where: { [Op.and]: [where, { [Op.or]: or }] },
-    include: [{ model: BillItem, attributes: ['id', 'status'], include: [{ model: TestMaster, attributes: ['testName'] }, { model: Bill, attributes: ['billNo'], include: [{ model: Patient, attributes: ['name'] }] }] }],
-  });
+  const samples = await Sample.findAll({ where: { [Op.and]: [where, { [Op.or]: or }] }, include });
+
+  // Sample Receiving also takes a Send No (the whole bunch) or an order number
+  // (that order's samples waiting here) for a code that is not a barcode.
+  const byCode = new Set(samples.map((x) => x.barcode));
+  const expanded = new Set(); // samples found through a Send No / order number
+  const codeHits = new Map(); // code -> how many samples it found
+  const codeIds = new Map(); // code -> the sample ids it found
+  for (const code of barcodes.filter((c) => !byCode.has(c))) {
+    // eslint-disable-next-line no-await-in-loop
+    const batch = await SampleBatch.findOne({ where: { clientId, sendNo: code.toUpperCase() }, attributes: ['id'] });
+    const codeWhere = batch ? { sampleBatchId: batch.id } : { '$BillItem.Bill.billNo$': code };
+    // eslint-disable-next-line no-await-in-loop
+    const more = await Sample.findAll({ where: { [Op.and]: [where, codeWhere, { id: { [Op.notIn]: samples.map((x) => x.id).concat(0) } }] }, include });
+    const waiting = batch ? more : more.filter((x) => !x.receivedAt && x.status !== 'CANCELLED' && x.BillItem?.status !== 'CANCELLED');
+    codeHits.set(code, waiting.length);
+    codeIds.set(code, waiting.map((x) => x.id));
+    waiting.forEach((x) => { expanded.add(x.id); samples.push(x); });
+  }
 
   const now = new Date();
   const actor = getCurrentActor();
   const results = [];
   const toReceive = [];
   const wfReceive = [];
+  const arrived = [];
   for (const s of samples) {
     const info = { id: s.id, barcode: s.barcode, testName: s.BillItem?.TestMaster?.testName, billNo: s.BillItem?.Bill?.billNo, patientName: s.BillItem?.Bill?.Patient?.name };
     if (s.BillItem?.status === 'CANCELLED' || s.status === 'CANCELLED') results.push({ ...info, ok: false, message: 'Test was cancelled' });
-    else if (isWorkflow(s)) {
+    else if (needsSend(s)) results.push({ ...info, ok: false, message: 'Not sent yet - the collection center must send it first (Sample Send)' });
+    else if (s.receivedAt && !(isWorkflow(s) && s.currentStep === 'BARCODE_RECEIVE')) results.push({ ...info, ok: false, already: true, message: 'Already received' });
+    else if (isWorkflow(s) && awaitingReceipt(s) && s.currentStep !== 'BARCODE_RECEIVE') {
+      // Sent from a collection center: received here even if its workflow has no receive step (its step stays).
+      arrived.push(s); results.push({ ...info, ok: true, message: 'Received' });
+    } else if (isWorkflow(s)) {
       // A workflow sample is received only at its Barcode Receive step.
       if (s.currentStep === 'BARCODE_RECEIVE') { wfReceive.push(s); results.push({ ...info, ok: true, message: 'Received' }); } else {
         const done = s.workflowSteps.indexOf(s.currentStep) > s.workflowSteps.indexOf('BARCODE_RECEIVE') || !s.currentStep;
@@ -290,9 +322,21 @@ async function receiveSamples(req, res) {
   for (const s of wfReceive) {
     await s.update({ status: s.status === 'PENDING_COLLECTION' || s.status === 'COLLECTED' ? 'RECEIVED' : s.status, receivedAt: now, receivedBy: actor, currentStep: nextStep(s.workflowSteps, 'BARCODE_RECEIVE') }); // eslint-disable-line no-await-in-loop
   }
+  for (const s of arrived) {
+    await s.update({ status: s.status === 'COLLECTED' ? 'RECEIVED' : s.status, receivedAt: now, receivedBy: actor }); // eslint-disable-line no-await-in-loop
+  }
+  const receivedIds = new Set([...toReceive, ...wfReceive.map((x) => x.id), ...arrived.map((x) => x.id)]);
+  await refreshBatches(samples.filter((x) => receivedIds.has(x.id)).map((x) => x.sampleBatchId));
   const found = new Set(samples.map((s) => s.barcode));
-  for (const b of barcodes) if (!found.has(b)) results.push({ barcode: b, ok: false, message: 'No sample with this barcode' });
-  return res.json({ received: toReceive.length, results });
+  for (const b of barcodes) {
+    if (!found.has(b) && !codeHits.get(b)) results.push({ barcode: b, ok: false, message: codeHits.has(b) ? 'Nothing from this Send No / order is waiting here' : 'No sample, order or Send No with this number' });
+  }
+  // A Send No / order brings its other samples too - leave out the ones already done.
+  const shown = results.filter((r) => !(expanded.has(r.id) && r.already));
+  for (const [code, idsOf] of codeIds) {
+    if (idsOf.length && !shown.some((r) => idsOf.includes(r.id))) shown.push({ barcode: code, ok: false, already: true, message: 'Already received - every sample of this send / order is in' });
+  }
+  return res.json({ received: receivedIds.size, results: shown });
 }
 
 // Parameters are optional at result entry - one left blank has no value to
@@ -355,7 +399,7 @@ async function enterResults(req, res) {
   if (!allowed.includes(sample.status)) {
     return res.status(400).json({
       message: requireBarcodeReceive && sample.status === 'COLLECTED'
-        ? 'Receive this sample\'s barcode first (Barcode Received), then enter results'
+        ? 'Receive this sample first (Sample Receiving), then enter results'
         : 'Sample must be collected before entering results',
     });
   }

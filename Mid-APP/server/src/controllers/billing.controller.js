@@ -1,7 +1,7 @@
 const { Op } = require('sequelize');
 const {
   sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient, ClientWorkflow,
-  ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation,
+  ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation, ClientTestProcessingLocation,
 } = require('../models');
 const { locationWhere, sessionLocationId, applyLocationPrices, processingLocationsFor, barcodeReceiveRequired } = require('../utils/location');
 const { workflowFor, startFields, nextStep } = require('../utils/workflow');
@@ -810,6 +810,8 @@ async function billingSettingsJson(client) {
     requireBarcodeReceive: client.requireBarcodeReceive,
     // Tests routed to processing locations make the Barcode Received step mandatory.
     barcodeReceiveActive: await barcodeReceiveRequired(client.id),
+    // Tests routed to another location: the Sample Send step (collection center -> processing center).
+    sampleSendActive: (await ClientTestProcessingLocation.count({ where: { clientId: client.id } })) > 0,
     // Steps any test-group workflow uses - the menu shows those step screens.
     workflowStepsInUse: [...new Set((await ClientWorkflow.findAll({ where: { clientId: client.id }, attributes: ['steps'] })).flatMap((w) => w.steps || []))],
   };

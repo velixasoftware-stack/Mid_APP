@@ -2384,3 +2384,19 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .mt-count { background: rgba(15, 23, 42, 0.08); border-radius: 999px; padding: 0 7px; font-size: 11.5px; }
 .mt-tab.active .mt-count { background: rgba(255, 255, 255, 0.25); }
 .mt-sub { margin: 12px 0 6px; font-size: 14px; }
+/* Sample Send (bunches of samples to the processing center) */
+.ss-all { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: normal; white-space: nowrap; }
+.ss-all input { width: 16px; height: 16px; }
+.ss-picked td { background: #f0fdfa; }
+.ss-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.ss-bar input { flex: 1 1 280px; max-width: 460px; }
+.ss-ok { background: #f0fdfa; border: 1px solid #99f6e4; color: #115e59; border-radius: 8px; padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ss-slip { padding: 4px 10px; font-size: 12.5px; }
+.ss-date { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: normal; white-space: nowrap; }
+.ss-date input { width: auto; }
+.ss-status { font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.ss-sent { background: #fef3c7; color: #92400e; }
+.ss-partial { background: #e0f2fe; color: #075985; }
+.ss-received { background: #dcfce7; color: #166534; }
+.ss-detail > td { background: #f8fafc; }
+.ss-detail table { width: 100%; font-size: 13px; }

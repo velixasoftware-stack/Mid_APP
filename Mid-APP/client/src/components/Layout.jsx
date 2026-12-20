@@ -13,9 +13,11 @@ export const SCREEN_CATALOG = [
   { key: 'billing', to: '/app/billing', label: 'Bookings', icon: 'billing', group: 'Front Office' },
   { key: 'orders', to: '/app/orders', label: 'Billing', icon: 'orders', group: 'Front Office' },
   // Laboratory holds the workflow step tabs too, so any of their screens opens it.
-  { key: 'lab', to: '/app/lab', label: 'Laboratory Worklist', icon: 'lab', group: 'Laboratory', anyOf: ['lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'] },
+  { key: 'lab', to: '/app/lab', label: 'Laboratory Worklist', icon: 'lab', group: 'Laboratory', anyOf: ['lab', 'barcode-receive', 'sample-send', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'] },
   // A tab inside Laboratory (and its own page at /app/barcode-receive), not a menu item.
-  { key: 'barcode-receive', to: '/app/barcode-receive', label: 'Barcode Received', icon: 'lab', group: 'Laboratory', nav: false },
+  { key: 'barcode-receive', to: '/app/barcode-receive', label: 'Sample Receiving', icon: 'lab', group: 'Laboratory', nav: false },
+  // Sample Send: a Laboratory tab (and /app/sample-send) for labs whose tests are processed at another center.
+  { key: 'sample-send', to: '/app/sample-send', label: 'Sample Send', icon: 'lab', group: 'Laboratory', nav: false },
   // Test-group workflow step screens - shown when a workflow uses the step (see Workflow Configuration).
   { key: 'wf-collection', to: '/app/wf/collection', label: 'Sample Collection', icon: 'lab', group: 'Workflow', step: 'COLLECTION', nav: false },
   { key: 'wf-accession', to: '/app/wf/accession', label: 'Accession', icon: 'invoice', group: 'Workflow', step: 'ACCESSION', nav: false },
@@ -171,7 +173,7 @@ const SearchGlyph = () => (
 // The built-in roles' default screens (the server's own copy decides access).
 export const DEFAULT_ROLE_SCREENS = {
   FRONT_OFFICE: ['billing', 'orders', 'pending-tests', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection'],
-  LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
+  LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'sample-send', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
   MANAGER: ['finance-all', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount', 'wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
   MASTER_MANAGER: ['masters', 'payors'],
   MARKETING: [], // a lab's sales person (Sales Person on Ref Doctors / Payors)

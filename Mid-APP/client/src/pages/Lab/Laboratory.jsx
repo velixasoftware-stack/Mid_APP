@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import StageWorklist from './StageWorklist';
+import SampleSend from './SampleSend';
 import ResultDesk from './ResultDesk';
 import CollectionDesk from './CollectionDesk';
 import BarcodeReceive from './BarcodeReceive';
@@ -41,7 +42,8 @@ function resultEntryStatuses(needReceive) {
 
 const CARD_ACTION_LABEL = {
   collect: 'Collect',
-  receive: 'Receive Barcodes',
+  receive: 'Receive Samples',
+  'goto:SAMPLE_SEND': 'Go to Sample Send',
   review: 'Enter Results',
   release: 'Release Report',
   report: 'View Report',
@@ -51,9 +53,9 @@ const CARD_ACTION_LABEL = {
 };
 
 // Every step a sample can be at, in workflow order (the server sends each sample's stage).
-const STAGE_ORDER = ['COLLECTION', 'ACCESSION', 'BARCODE_RECEIVE', 'GROSSING', 'RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL', 'COMPLETED'];
+const STAGE_ORDER = ['COLLECTION', 'SAMPLE_SEND', 'ACCESSION', 'BARCODE_RECEIVE', 'GROSSING', 'RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL', 'COMPLETED'];
 const STAGE_ACTION = {
-  COLLECTION: 'collect', ACCESSION: 'goto:ACCESSION', BARCODE_RECEIVE: 'receive', GROSSING: 'goto:GROSSING',
+  COLLECTION: 'collect', SAMPLE_SEND: 'goto:SAMPLE_SEND', ACCESSION: 'goto:ACCESSION', BARCODE_RECEIVE: 'receive', GROSSING: 'goto:GROSSING',
   RESULT_ENTRY: 'review', QUALITY_REVIEW: 'goto:QUALITY_REVIEW', DOCTOR_APPROVAL: 'release', COMPLETED: 'report',
 };
 // Step screens (Workflow menu) by stage.
@@ -73,6 +75,8 @@ function cardActionFor(group, needReceive = false) {
   }
   const statuses = new Set(group.samples.map((s) => s.status));
   if (statuses.has('PENDING_COLLECTION')) return 'collect';
+  // Collected for another center and not sent yet: Sample Send comes before receiving.
+  if (group.samples.some((s) => s.stage === 'SAMPLE_SEND')) return 'goto:SAMPLE_SEND';
   if (needReceive && statuses.has('COLLECTED')) return 'receive';
   if (statuses.has('COLLECTED') || statuses.has('RECEIVED') || statuses.has('RESULT_ENTERED')) return 'review';
   if (statuses.has('VERIFIED')) return 'release';
@@ -110,7 +114,7 @@ function statusTabs(needReceive) {
   return [
     { key: '', label: 'All', statuses: null },
     { key: 'SAMPLE_COLLECTION', label: 'Sample Collection', statuses: ['PENDING_COLLECTION'] },
-    ...(needReceive ? [{ key: 'BARCODE_RECEIVE', label: 'Barcode Received', statuses: ['COLLECTED'] }] : []),
+    ...(needReceive ? [{ key: 'BARCODE_RECEIVE', label: 'Sample Receiving', statuses: ['COLLECTED'] }] : []),
     { key: 'RESULT_ENTRY', label: 'Result Entry', statuses: needReceive ? ['RECEIVED', 'RESULT_ENTERED'] : ['COLLECTED', 'RECEIVED', 'RESULT_ENTERED'] },
     { key: 'REPORT_RELEASE', label: 'Report Release', statuses: ['VERIFIED'] },
     { key: 'COMPLETED', label: 'Completed', statuses: ['RELEASED'] },
@@ -145,7 +149,9 @@ function matchesSearch(sample, q) {
 const STEP_TABS = [
   { key: 'COLLECTION', label: 'Sample Collection', screen: 'wf-collection', alsoLab: true, always: true },
   { key: 'ACCESSION', label: 'Accession', screen: 'wf-accession' },
-  { key: 'BARCODE_RECEIVE', label: 'Barcode Receive', screen: 'barcode-receive', alsoLab: true },
+  // Sample Send: only for labs that route tests to another center (billing center != processing center).
+  { key: 'SAMPLE_SEND', label: 'Sample Send', screen: 'sample-send', alsoLab: true },
+  { key: 'BARCODE_RECEIVE', label: 'Sample Receiving', screen: 'barcode-receive', alsoLab: true },
   { key: 'GROSSING', label: 'Grossing', screen: 'wf-grossing' },
   { key: 'RESULT_ENTRY', label: 'Result Entry', screen: 'wf-result-entry', alsoLab: true, always: true },
   { key: 'QUALITY_REVIEW', label: 'Quality Review', screen: 'wf-quality-review' },
@@ -158,8 +164,8 @@ export default function Laboratory() {
   const [info, setInfo] = useState(null); // { needReceive, stepsInUse }
   useEffect(() => {
     api.get('/billing-settings')
-      .then((r) => setInfo({ needReceive: !!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive), stepsInUse: r.data.workflowStepsInUse || [] }))
-      .catch(() => setInfo({ needReceive: false, stepsInUse: [] }));
+      .then((r) => setInfo({ needReceive: !!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive), needSend: !!r.data.sampleSendActive, stepsInUse: r.data.workflowStepsInUse || [] }))
+      .catch(() => setInfo({ needReceive: false, needSend: false, stepsInUse: [] }));
   }, []);
   if (!info) return <div className="card">Loading…</div>;
 
@@ -170,7 +176,7 @@ export default function Laboratory() {
   if (can('lab')) tabs.push({ key: 'ALL', label: 'All Patients' });
   for (const t of STEP_TABS) {
     // Result Entry and Doctor Approval exist in every lab (the standard flow's results and release).
-    const used = t.always || info.stepsInUse.includes(t.key) || (t.key === 'BARCODE_RECEIVE' && info.needReceive);
+    const used = t.always || info.stepsInUse.includes(t.key) || (t.key === 'BARCODE_RECEIVE' && info.needReceive) || (t.key === 'SAMPLE_SEND' && info.needSend);
     if (used && (can(t.screen) || (t.alsoLab && can('lab')))) tabs.push(t);
   }
   const asked = params.get('step');
@@ -191,6 +197,7 @@ export default function Laboratory() {
         </div>
       )}
       {current.key === 'ALL' && <LabAllTests />}
+      {current.key === 'SAMPLE_SEND' && <SampleSend />}
       {current.key === 'BARCODE_RECEIVE' && <BarcodeReceive />}
       {['RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(current.key) && <ResultDesk key={current.key} stage={current.key} />}
       {current.key === 'COLLECTION' && <CollectionDesk />}

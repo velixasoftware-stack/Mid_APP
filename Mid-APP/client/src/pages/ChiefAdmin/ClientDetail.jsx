@@ -469,13 +469,13 @@ export default function ClientDetail() {
               <option value="no">Not required — I'll record payments manually</option>
             </select>
           </label>
-          <label><span>Barcode Received step (Lab)</span>
+          <label><span>Sample Receiving step (Lab)</span>
             <select
               value={form.requireBarcodeReceive ? 'yes' : 'no'}
               onChange={(e) => setForm((f) => ({ ...f, requireBarcodeReceive: e.target.value === 'yes' }))}
             >
               <option value="no">Off — Collection → Result entry</option>
-              <option value="yes">On — Collection → Barcode Received → Result entry</option>
+              <option value="yes">On — Collection → Sample Receiving → Result entry</option>
             </select>
           </label>
           <button type="submit">Save Changes</button>

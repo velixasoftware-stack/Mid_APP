@@ -43,7 +43,8 @@ const FEATURES = [
 const ACTIONS = [
   { label: 'Register Patient', to: '/app/billing', screens: ['billing'], icon: I.addUser, tone: 'blue' },
   { label: 'Orders', to: '/app/orders', screens: ['orders', 'billing'], icon: I.bill, tone: 'purple' },
-  { label: 'Receive Sample', to: '/app/barcode-receive', screens: ['barcode-receive', 'lab'], icon: I.barcode, tone: 'green', needsReceive: true },
+  { label: 'Sample Send', to: '/app/sample-send', screens: ['sample-send', 'lab'], icon: I.barcode, tone: 'green', needsSend: true },
+  { label: 'Sample Receiving', to: '/app/barcode-receive', screens: ['barcode-receive', 'lab'], icon: I.barcode, tone: 'green', needsReceive: true },
   { label: 'Enter Results', to: '/app/lab', screens: ['lab'], icon: I.flask, tone: 'amber' },
   { label: 'Pending Tests', to: '/app/pending-tests', screens: ['pending-tests'], icon: I.clock, tone: 'pink' },
   { label: 'View Reports', to: '/app/reports', screens: ['reports'], icon: I.chart, tone: 'sky' },
@@ -291,11 +292,12 @@ export default function AppHome() {
   const [stats, setStats] = useState(null);
   const [subInfo, setSubInfo] = useState(null);
   const [needReceive, setNeedReceive] = useState(!!auth?.client?.requireBarcodeReceive);
+  const [needSend, setNeedSend] = useState(false); // tests routed to another center: Sample Send
   const now = new Date();
 
   useEffect(() => {
     api.get('/dashboard/home').then((r) => setStats(r.data)).catch(() => setStats(false));
-    api.get('/billing-settings').then((r) => setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive))).catch(() => {});
+    api.get('/billing-settings').then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setNeedSend(!!r.data.sampleSendActive); }).catch(() => {});
   }, []);
   useEffect(() => {
     api.get('/payments/status').then((r) => setSubInfo(r.data)).catch(() => {});
@@ -303,7 +305,7 @@ export default function AppHome() {
 
   const user = auth?.user;
   const can = (keys) => user?.isAdmin || keys.some((k) => (user?.screens || []).includes(k));
-  const actions = ACTIONS.filter((a) => can(a.screens) && (!a.needsReceive || needReceive));
+  const actions = ACTIONS.filter((a) => can(a.screens) && (!a.needsReceive || needReceive) && (!a.needsSend || needSend));
 
   let expiryBanner = null;
   if (subInfo) {

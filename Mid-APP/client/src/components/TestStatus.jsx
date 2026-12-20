@@ -7,7 +7,7 @@
 export const TEST_STAGES = [
   { key: 'PENDING_COLLECTION', label: 'Pending collection', short: 'Sample' },
   { key: 'COLLECTED', label: 'Collected', short: 'Collected' },
-  { key: 'RECEIVED', label: 'Barcode received', short: 'Received' }, // only clients using the Barcode Received step
+  { key: 'RECEIVED', label: 'Sample received', short: 'Received' }, // only clients using the Barcode Received step
   { key: 'RESULT_ENTERED', label: 'Result entered', short: 'Result' },
   { key: 'VERIFIED', label: 'Verified', short: 'Verified' },
   { key: 'RELEASED', label: 'Released', short: 'Released' },

@@ -61,7 +61,7 @@ export default function WorkflowConfig({ base = '/masters' }) {
         <h3 style={{ margin: 0 }}>Workflow Configuration</h3>
         <p className="cell-sub" style={{ margin: '4px 0 0' }}>
           Choose, for each test group, which steps its samples go through and in what order. Each step has its own screen under
-          <strong> Workflow</strong> in the menu: Sample Collection, Accession, Barcode Receive, Grossing, Result Entry, Quality Review,
+          <strong> Workflow</strong> in the menu: Sample Collection, Accession, Sample Receiving, Grossing, Result Entry, Quality Review,
           Doctor Approval. Result Entry and Doctor Approval are always included; Doctor Approval is last. New bills follow the saved
           workflow - tests already billed keep their steps. A group not saved here keeps the standard flow.
         </p>

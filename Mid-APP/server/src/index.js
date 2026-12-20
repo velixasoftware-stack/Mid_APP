@@ -84,6 +84,9 @@ const PORT = process.env.PORT || 4000;
 async function start() {
   await sequelize.authenticate();
   await sequelize.sync(); // dev convenience; use real migrations in production
+  // Sample Send arrives: samples already on their way to another location before
+  // it existed count as sent, so they are not held back (once, when the column is new).
+  const [[sendCol]] = await sequelize.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'sample' AND column_name = 'sentAt'");
   // sync() above never alters an already-existing table, so a column added to a model after the
   // table was first created has to be added out-of-band here — idempotent, safe to run every boot.
   // Sent as one batched query (one round trip) instead of one query per
@@ -225,7 +228,15 @@ async function start() {
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedBy" VARCHAR(255)',
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "barcodePrefix" VARCHAR(3)',
     'CREATE UNIQUE INDEX IF NOT EXISTS client_barcode_prefix ON client ("barcodePrefix")',
+    // Sample Send (bunches of samples sent to the processing location).
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sampleBatchId" INTEGER',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMPTZ',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentBy" VARCHAR(255)',
+    'CREATE INDEX IF NOT EXISTS sample_batch_id ON sample ("sampleBatchId")',
   ].join(';\n'));
+  if (!sendCol.n) {
+    await sequelize.query('UPDATE sample SET "sentAt" = COALESCE("collectedAt", now()) WHERE "sentAt" IS NULL AND status <> \'PENDING_COLLECTION\' AND "processingLocationId" IS NOT NULL AND "locationId" IS NOT NULL AND "processingLocationId" <> "locationId"');
+  }
   // The new RECEIVED sample status - its own statement, as Postgres adds an enum
   // value outside a multi-statement batch. IF NOT EXISTS: safe on every boot.
   await sequelize.query('ALTER TYPE "enum_sample_status" ADD VALUE IF NOT EXISTS \'RECEIVED\' AFTER \'COLLECTED\'');

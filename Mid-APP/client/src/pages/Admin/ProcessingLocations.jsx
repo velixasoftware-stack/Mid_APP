@@ -68,7 +68,7 @@ export default function ProcessingLocations() {
         <h3 style={{ margin: 0 }}>Test Processing Locations</h3>
         <p className="cell-sub" style={{ margin: '4px 0 0' }}>
           Choose where each test is processed. After a sample is collected at any location, it goes straight to its test&apos;s
-          processing location - it appears in that location&apos;s <strong>Barcode Received</strong> screen, and after receiving, in its
+          processing location - it appears in that location&apos;s <strong>Sample Receiving</strong> screen, and after receiving, in its
           Result Entry. Tests left on <em>Where collected</em> are processed at the location that collected them.
         </p>
         {fewLocations && (

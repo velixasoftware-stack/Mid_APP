@@ -3,8 +3,9 @@ import api from '../../api/client';
 import { isMobileApp, scanBarcodeInApp } from '../../utils/nativeApp';
 
 /**
- * Barcode Received (clients using the receive step): scan each collected
- * sample's barcode as it arrives at the lab. A scanner types the barcode and
+ * Sample Receiving (clients using the receive step): scan each collected
+ * sample's barcode as it arrives at the lab - or a Send No (the whole bunch a
+ * collection center sent) or an order number. A scanner types the code and
  * presses Enter, so the box stays focused for the next one. Received samples
  * move on to Result Entry.
  */
@@ -17,12 +18,18 @@ export default function BarcodeReceive() {
   const [search, setSearch] = useState('');
   const [atLocation, setAtLocation] = useState(''); // processing location filter (multi-location labs)
   const [busy, setBusy] = useState(false);
+  const [incoming, setIncoming] = useState([]); // Sample Send bunches coming here, not fully received
   const inputRef = useRef(null);
 
   async function load() {
     // Everything waiting at Barcode Receive: the standard flow's collected samples and workflow tests at this step.
     const { data } = await api.get('/lab/samples', { params: { stage: 'BARCODE_RECEIVE' } });
     setPending(data.filter((s) => s.BillItem?.status !== 'CANCELLED'));
+    // Bunches sent from collection centers in the last 30 days still to be received here.
+    const since = new Date(Date.now() + 330 * 60000 - 30 * 86400000).toISOString().slice(0, 10);
+    api.get('/lab/send/batches', { params: { from: since } })
+      .then((r) => setIncoming(r.data.filter((b) => b.status !== 'RECEIVED' && b.incoming !== false)))
+      .catch(() => setIncoming([]));
   }
   useEffect(() => {
     api.get('/billing-settings').then((r) => setEnabled(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive) || (r.data.workflowStepsInUse || []).includes('BARCODE_RECEIVE'))).catch(() => setEnabled(false));
@@ -60,7 +67,7 @@ export default function BarcodeReceive() {
     return pending.filter((s) => {
       const bill = s.BillItem?.Bill;
       if (atLocation && s.processingLocationName !== atLocation) return false;
-      return !q || `${s.barcode} ${bill?.billNo} ${bill?.Patient?.name} ${bill?.Patient?.umr} ${s.BillItem?.TestMaster?.testName} ${s.collectionLocationName || ''}`.toLowerCase().includes(q);
+      return !q || `${s.barcode} ${bill?.billNo} ${s.sendNo || ''} ${bill?.Patient?.name} ${bill?.Patient?.umr} ${s.BillItem?.TestMaster?.testName} ${s.collectionLocationName || ''}`.toLowerCase().includes(q);
     });
   }, [pending, search, atLocation]);
   const allShown = shown.length > 0 && shown.every((s) => selected.has(s.id));
@@ -70,10 +77,10 @@ export default function BarcodeReceive() {
   if (enabled === false) {
     return (
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>Barcode Received</h3>
+        <h3 style={{ marginTop: 0 }}>Sample Receiving</h3>
         <p className="cell-sub">
           This step is switched off for your lab - samples go straight from collection to result entry. Your Admin/Manager can
-          switch it on under Orders → Settings (&quot;Barcode Received step&quot;).
+          switch it on under Orders → Settings (&quot;Sample Receiving step&quot;).
         </p>
       </div>
     );
@@ -82,9 +89,10 @@ export default function BarcodeReceive() {
   return (
     <div>
       <div className="card">
-        <h3 style={{ margin: 0 }}>Barcode Received</h3>
+        <h3 style={{ margin: 0 }}>Sample Receiving</h3>
         <p className="cell-sub" style={{ margin: '2px 0 12px' }}>
-          Scan each sample&apos;s barcode as it reaches the lab. Received samples move to Result Entry.
+          Scan a sample&apos;s barcode as it reaches the lab - or a <strong>Send No</strong> to receive a whole bunch from a
+          collection center, or an <strong>order number</strong> for all of that order&apos;s samples. Received samples move to Result Entry.
         </p>
         <form onSubmit={onScan} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', maxWidth: 560 }}>
           <input
@@ -92,7 +100,7 @@ export default function BarcodeReceive() {
             autoFocus
             value={scan}
             onChange={(e) => setScan(e.target.value)}
-            placeholder="Scan or type barcode, then Enter"
+            placeholder="Scan barcode / Send No / order no, then Enter"
             style={{ flex: '1 1 280px', fontSize: 18, padding: '10px 12px', letterSpacing: 1 }}
             disabled={busy && !scan}
           />
@@ -121,10 +129,37 @@ export default function BarcodeReceive() {
         )}
       </div>
 
+      {incoming.length > 0 && (
+        <div className="card">
+          <strong>Incoming sends ({incoming.length})</strong>
+          <div className="masters-table-wrap" style={{ marginTop: 8 }}>
+            <table className="orders-table">
+              <thead><tr><th>Send No</th><th>From</th><th>Sent</th><th>Samples</th><th>Received</th><th>Remarks</th><th /></tr></thead>
+              <tbody>
+                {incoming.map((b) => (
+                  <tr key={b.id}>
+                    <td data-label="Send No"><strong>{b.sendNo}</strong></td>
+                    <td data-label="From">{b.from || '—'}</td>
+                    <td data-label="Sent" className="cell-sub">{new Date(b.sentAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' })}<div>by {String(b.sentBy || '').replace(/\s*\([^)]*\)\s*$/, '')}</div></td>
+                    <td data-label="Samples">{b.count}</td>
+                    <td data-label="Received">{b.received} / {b.count}</td>
+                    <td data-label="Remarks" className="cell-sub">{b.remarks || '—'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <button type="button" className="secondary" onClick={() => setSearch(b.sendNo)}>Show</button>{' '}
+                      <button type="button" disabled={busy} onClick={() => receive({ barcodes: [b.sendNo] })}>Receive all</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div className="card">
         <div className="masters-row" style={{ marginBottom: 8 }}>
           <strong style={{ alignSelf: 'center' }}>Waiting to be received ({pending.length})</strong>
-          <input className="masters-search" placeholder="Search patient, bill, barcode, test…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="masters-search" placeholder="Search Send No, order no, barcode, patient, test…" value={search} onChange={(e) => setSearch(e.target.value)} />
           {processingNames.length > 1 && (
             <select value={atLocation} onChange={(e) => setAtLocation(e.target.value)} style={{ width: 'auto' }} aria-label="Processing location">
               <option value="">All processing locations</option>
@@ -142,7 +177,7 @@ export default function BarcodeReceive() {
         </div>
         <div className="masters-table-wrap">
           <table className="orders-table">
-            <thead><tr><th style={{ width: 30 }} /><th>Barcode</th><th>Patient</th><th>Test</th><th>Bill</th>{multiLocation && <><th>From</th><th>Processing at</th></>}<th>Collected</th></tr></thead>
+            <thead><tr><th style={{ width: 30 }} /><th>Barcode</th><th>Patient</th><th>Test</th><th>Bill</th>{multiLocation && <><th>Send No</th><th>From</th><th>Processing at</th></>}<th>Collected</th></tr></thead>
             <tbody>
               {shown.map((s) => {
                 const bill = s.BillItem?.Bill;
@@ -155,6 +190,7 @@ export default function BarcodeReceive() {
                     <td data-label="Bill">{bill?.billNo}</td>
                     {multiLocation && (
                       <>
+                        <td data-label="Send No">{s.sendNo || '—'}</td>
                         <td data-label="From">{s.collectionLocationName || '—'}</td>
                         <td data-label="Processing at"><span className="badge">{s.processingLocationName || '—'}</span></td>
                       </>
@@ -166,7 +202,7 @@ export default function BarcodeReceive() {
                   </tr>
                 );
               })}
-              {shown.length === 0 && <tr><td colSpan={multiLocation ? 8 : 6}>{pending.length ? 'No samples match.' : 'Nothing waiting - every collected sample has been received.'}</td></tr>}
+              {shown.length === 0 && <tr><td colSpan={multiLocation ? 9 : 6}>{pending.length ? 'No samples match.' : 'Nothing waiting - every collected sample has been received.'}</td></tr>}
             </tbody>
           </table>
         </div>

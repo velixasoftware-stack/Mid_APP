@@ -987,8 +987,31 @@ const Sample = sequelize.define('Sample', {
   accessionNo: { type: DataTypes.STRING(40) },
   accession: { type: DataTypes.JSONB }, // { containers, condition, notes, at, by }
   grossing: { type: DataTypes.JSONB }, // { description, pieces, cassettes, sizeWeight, at, by }
+  // Sample Send: a sample processed at another location goes out in a send
+  // batch (SampleBatch) before that location can receive it.
+  sampleBatchId: { type: DataTypes.INTEGER },
+  sentAt: { type: DataTypes.DATE },
+  sentBy: { type: DataTypes.STRING },
   ...AUDIT_FIELDS,
 }, { tableName: 'sample' });
+
+// Sample Send: a bunch of collected samples sent together from one location
+// (collection center) to the location that processes them, under one Send No.
+// The processing location's Sample Receiving finds them by that number.
+const SampleBatch = sequelize.define('SampleBatch', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  sendNo: { type: DataTypes.STRING(20), allowNull: false }, // SS000001
+  fromLocationId: { type: DataTypes.INTEGER },
+  toLocationId: { type: DataTypes.INTEGER },
+  sampleCount: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  status: { type: DataTypes.STRING(12), allowNull: false, defaultValue: 'SENT' }, // SENT | PARTIAL | RECEIVED
+  sentAt: { type: DataTypes.DATE },
+  sentBy: { type: DataTypes.STRING },
+  receivedAt: { type: DataTypes.DATE }, // when the last sample of the bunch was received
+  remarks: { type: DataTypes.STRING(255) },
+  ...AUDIT_FIELDS,
+}, { tableName: 'sample_batch', indexes: [{ unique: true, fields: ['clientId', 'sendNo'] }] });
 
 const Result = sequelize.define('Result', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
@@ -1292,8 +1315,12 @@ sequelize.addHook('beforeBulkUpdate', (options) => {
   }
 });
 
+SampleBatch.hasMany(Sample, { foreignKey: 'sampleBatchId' });
+Sample.belongsTo(SampleBatch, { foreignKey: 'sampleBatchId' });
+
 module.exports = {
   sequelize,
+  SampleBatch,
   ChiefAdmin,
   NotificationSetting,
   NotificationTemplate,

@@ -47,6 +47,7 @@ import ReportBranding from './pages/Manager/ReportBranding';
 import PayorInvoices from './pages/Manager/PayorInvoices';
 import DoctorCommission from './pages/Manager/DoctorCommission';
 import BarcodeReceive from './pages/Lab/BarcodeReceive';
+import SampleSend from './pages/Lab/SampleSend';
 import PayorInvoiceView from './pages/Manager/PayorInvoiceView';
 import TestParameters from './pages/Manager/TestParameters';
 
@@ -102,8 +103,9 @@ export default function App() {
         <Route path="orders" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><Orders /></ProtectedRoute>} />
         <Route path="orders/:billId/edit" element={<ProtectedRoute type="CLIENT_USER" screens={['order-edit']}><EditOrder /></ProtectedRoute>} />
         <Route path="billing/print/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><BillPrint /></ProtectedRoute>} />
-        <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval']}><Laboratory /></ProtectedRoute>} />
+        <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab', 'barcode-receive', 'sample-send', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval']}><Laboratory /></ProtectedRoute>} />
         <Route path="barcode-receive" element={<ProtectedRoute type="CLIENT_USER" screens={['barcode-receive','lab']}><BarcodeReceive /></ProtectedRoute>} />
+        <Route path="sample-send" element={<ProtectedRoute type="CLIENT_USER" screens={['sample-send','lab']}><SampleSend /></ProtectedRoute>} />
         {/* Test-group workflow step screens */}
         {/* Workflow steps are tabs inside Laboratory; old step links open that tab. */}
         {[['collection', 'COLLECTION'], ['accession', 'ACCESSION'], ['grossing', 'GROSSING'], ['result-entry', 'RESULT_ENTRY'], ['quality-review', 'QUALITY_REVIEW'], ['doctor-approval', 'DOCTOR_APPROVAL']].map(([path, step]) => (
