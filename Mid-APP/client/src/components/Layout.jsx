@@ -10,8 +10,8 @@ import api from '../api/client';
 // key the backend's RoleScreenDefault/ClientRoleScreen tables use. `group`
 // controls which labelled section of the sidebar it's rendered under.
 export const SCREEN_CATALOG = [
-  { key: 'billing', to: '/app/billing', label: 'Bookings', icon: 'billing', group: 'Front Office' },
-  { key: 'orders', to: '/app/orders', label: 'Billing', icon: 'orders', group: 'Front Office' },
+  { key: 'billing', to: '/app/billing', label: 'Order Creation', icon: 'billing', group: 'Front Office' },
+  { key: 'orders', to: '/app/orders', label: 'Orders', icon: 'orders', group: 'Front Office' },
   // Laboratory holds the workflow step tabs too, so any of their screens opens it.
   { key: 'lab', to: '/app/lab', label: 'Laboratory Worklist', icon: 'lab', group: 'Laboratory', anyOf: ['lab', 'barcode-receive', 'sample-send', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'] },
   // A tab inside Laboratory (and its own page at /app/barcode-receive), not a menu item.

@@ -100,7 +100,7 @@ export default function PartyMaster({ kind = 'doctor', onSaved }) {
         {isPayor && (
           <p className="cell-sub" style={{ marginTop: -6 }}>
             A Payor is a corporate, TPA or insurer billed for its patients' tests on credit, at its own prices. It shows up as the
-            "Credit" billing type on Bookings and is invoiced on its billing cycle.
+            "Credit" billing type on Order Creation and is invoiced on its billing cycle.
           </p>
         )}
         <form onSubmit={save} className="rdoc-form">
