@@ -401,14 +401,26 @@ async function uploadImage(req, res) {
 
 // ---------------- Token queue & display ----------------
 
+// A token stays on the queue from billing until its Image Acquisition is completed.
+const PENDING_SCAN = ['SCHEDULED', 'PREPARED'];
+/** The queue of a day: that day's tokens, plus earlier days' ones still not scanned. */
+function queueWhere(req, date, extra = {}) {
+  const where = {
+    clientId: req.user.clientId,
+    ...extra,
+    [Op.or]: [{ slotDate: date }, { slotDate: { [Op.lt]: date }, status: PENDING_SCAN }],
+  };
+  const L = workLocationId(req);
+  if (L) where.locationId = L;
+  return where;
+}
+const queueOrder = [['slotDate', 'ASC'], ['tokenNo', 'ASC'], ['slotTime', 'ASC'], ['id', 'ASC']];
+
 // GET /api/radiology/queue?date= - today's tokens per modality (room).
 async function getQueue(req, res) {
   const { clientId } = req.user;
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : istToday();
-  const where = { clientId, slotDate: date };
-  const L = workLocationId(req);
-  if (L) where.locationId = L;
-  const orders = (await RadiologyOrder.findAll({ where, include: orderInclude, order: [['tokenNo', 'ASC'], ['slotTime', 'ASC']] })).filter(live);
+  const orders = (await RadiologyOrder.findAll({ where: queueWhere(req, date), include: orderInclude, order: queueOrder })).filter(live);
   const setups = await RadiologyModality.findAll({ where: { clientId } });
   const roomOf = new Map(setups.map((m) => [m.name.toLowerCase(), m.room]));
   const groups = new Map();
@@ -417,17 +429,20 @@ async function getQueue(req, res) {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(o);
   }
-  const brief = (o) => ({ id: o.id, tokenNo: o.tokenNo, patient: o.Patient?.name, testName: o.TestMaster?.testName, slotTime: o.slotTime, status: o.status, queueStatus: o.queueStatus, calledAt: o.calledAt });
+  const brief = (o) => ({ id: o.id, tokenNo: o.tokenNo, patient: o.Patient?.name, testName: o.TestMaster?.testName, slotDate: o.slotDate, earlierDay: o.slotDate < date, slotTime: o.slotTime, status: o.status, queueStatus: o.queueStatus, calledAt: o.calledAt });
   const out = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([modality, list]) => {
-    const called = list.filter((o) => o.queueStatus === 'CALLED').sort((a, b) => new Date(b.calledAt) - new Date(a.calledAt));
-    const waiting = list.filter((o) => o.queueStatus === 'WAITING' && ['SCHEDULED', 'PREPARED'].includes(o.status));
+    const pending = list.filter((o) => PENDING_SCAN.includes(o.status));
+    // Called and not scanned yet: the latest is "now serving", the others are still in the room.
+    const called = pending.filter((o) => o.queueStatus === 'CALLED').sort((a, b) => new Date(b.calledAt) - new Date(a.calledAt));
+    const waiting = pending.filter((o) => o.queueStatus !== 'CALLED' && o.queueStatus !== 'SKIPPED');
     return {
       modality,
       room: roomOf.get(modality.toLowerCase()) || null,
       serving: called[0] ? brief(called[0]) : null,
+      inRoom: called.slice(1).map(brief),
       waiting: waiting.map(brief),
-      skipped: list.filter((o) => o.queueStatus === 'SKIPPED').map(brief),
-      done: list.filter((o) => o.queueStatus === 'DONE').length,
+      skipped: pending.filter((o) => o.queueStatus === 'SKIPPED').map(brief),
+      done: list.filter((o) => !PENDING_SCAN.includes(o.status)).length, // scanned (Image Acquisition completed)
       total: list.length,
     };
   });
@@ -436,14 +451,10 @@ async function getQueue(req, res) {
 
 // POST /api/radiology/queue/call-next  { modality } - the serving token is done, the next waiting one is called.
 async function callNext(req, res) {
-  const { clientId } = req.user;
   const modality = String(req.body.modality || '');
-  const where = { clientId, slotDate: istToday(), modality };
-  const L = workLocationId(req);
-  if (L) where.locationId = L;
-  const list = (await RadiologyOrder.findAll({ where, include: orderInclude, order: [['tokenNo', 'ASC'], ['slotTime', 'ASC'], ['id', 'ASC']] })).filter(live);
-  for (const o of list.filter((x) => x.queueStatus === 'CALLED')) await o.update({ queueStatus: 'DONE' }); // eslint-disable-line no-await-in-loop
-  const next = list.find((o) => o.queueStatus === 'WAITING' && ['SCHEDULED', 'PREPARED'].includes(o.status));
+  const list = (await RadiologyOrder.findAll({ where: queueWhere(req, istToday(), { modality, status: PENDING_SCAN }), include: orderInclude, order: queueOrder })).filter(live);
+  // Whoever was called before stays on the queue until their Image Acquisition is completed.
+  const next = list.find((o) => o.queueStatus !== 'CALLED' && o.queueStatus !== 'SKIPPED');
   if (!next) return res.json({ message: 'Nobody waiting', serving: null });
   await next.update({ queueStatus: 'CALLED', calledAt: new Date() });
   return res.json({ message: `Token ${next.tokenNo} called`, serving: { id: next.id, tokenNo: next.tokenNo, patient: next.Patient?.name } });
@@ -458,14 +469,12 @@ async function queueAction(req, res) {
     await o.update({ queueStatus: 'SKIPPED' });
     return res.json({ message: `Token ${o.tokenNo} skipped` });
   }
+  if (!PENDING_SCAN.includes(o.status)) return res.status(400).json({ message: `Token ${o.tokenNo} is already scanned` });
   if (action === 'done') {
-    await o.update({ queueStatus: 'DONE' });
-    return res.json({ message: `Token ${o.tokenNo} done` });
+    // Off the queue only through Image Acquisition.
+    return res.status(400).json({ message: 'The token leaves the queue when its Image Acquisition is completed' });
   }
   if (action === 'recall' || action === 'call') {
-    // Whoever is being served in the same room is finished first.
-    const others = await RadiologyOrder.findAll({ where: { clientId: o.clientId, slotDate: o.slotDate, modality: o.modality, queueStatus: 'CALLED', id: { [Op.ne]: o.id } } });
-    for (const x of others) await x.update({ queueStatus: 'DONE' }); // eslint-disable-line no-await-in-loop
     await o.update({ queueStatus: 'CALLED', calledAt: new Date() });
     return res.json({ message: `Token ${o.tokenNo} called` });
   }
