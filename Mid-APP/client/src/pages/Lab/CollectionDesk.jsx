@@ -132,6 +132,7 @@ export default function CollectionDesk() {
               <div className="rd-patient-line">
                 <strong>{nameOf(order.patient)}</strong>
                 <span>UMR <b>{order.patient?.umr}</b></span>
+                <span className="rd-refdr">Ref. Dr <b>{order.bill.ReferralDoctor?.name || 'Self'}</b>{order.bill.ReferralDoctor?.mobile ? <> · <b>{order.bill.ReferralDoctor.mobile}</b></> : null}</span>
                 <span><b>{ageGender(order.patient)}</b></span>
                 <span>Order <b>{order.billNo}</b></span>
                 {order.patient?.mobile && <span>Mobile <b>{order.patient.mobile}</b></span>}

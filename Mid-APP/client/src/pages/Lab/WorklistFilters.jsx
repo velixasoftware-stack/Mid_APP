@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
  * The worklists' filter bar (Sample Collection, Result Entry, Quality Review,
  * Doctor Approval): department, dates, and - only when they apply - billing
  * location (several at once; only locations with tests waiting), client
- * (payor) and referring doctor (with mobile).
+ * (payor). The referring doctor shows with the selected patient instead.
  */
 export const EMPTY_FILTERS = { dept: '', from: '', to: '', q: '', locations: [], payorId: '', doctorId: '' };
 
@@ -76,11 +76,6 @@ export default function WorklistFilters({ samples, filters, onChange, status }) 
     for (const s of list) { const p = billOf(s)?.Payor; if (p) m.set(p.id, p.name); }
     return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [list]);
-  const doctors = useMemo(() => {
-    const m = new Map();
-    for (const s of list) { const d = billOf(s)?.ReferralDoctor; if (d) m.set(d.id, d); }
-    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [list]);
 
   return (
     <div className="rd-filters">
@@ -96,12 +91,6 @@ export default function WorklistFilters({ samples, filters, onChange, status }) 
         <select value={filters.payorId} onChange={(e) => set({ payorId: e.target.value })} aria-label="Client">
           <option value="">All clients</option>
           {payors.map(([id, name]) => <option key={id} value={String(id)}>{name}</option>)}
-        </select>
-      )}
-      {doctors.length > 0 && (
-        <select value={filters.doctorId} onChange={(e) => set({ doctorId: e.target.value })} aria-label="Ref Doctor" className="wl-doctor">
-          <option value="">All ref doctors</option>
-          {doctors.map((d) => <option key={d.id} value={String(d.id)}>{d.name}{d.mobile ? ` · ${d.mobile}` : ''}</option>)}
         </select>
       )}
     </div>
