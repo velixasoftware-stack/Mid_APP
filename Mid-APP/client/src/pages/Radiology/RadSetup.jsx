@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
+import RadTemplates from './RadTemplates';
 
 /**
  * Radiology Setup: per modality (the radiology tests' group - CT, MRI, USG,
@@ -10,6 +11,7 @@ export default function RadSetup() {
   const [rows, setRows] = useState(null);
   const [msg, setMsg] = useState({});
   const [newName, setNewName] = useState('');
+  const [view, setView] = useState(() => (new URLSearchParams(window.location.search).get('tab') === 'templates' ? 'templates' : 'modalities'));
   const load = () => api.get('/radiology/modalities').then((r) => setRows(r.data.map((m) => ({ ...m, prepText: (m.prepItems || []).join('\n') }))));
   useEffect(() => { load(); }, []);
 
@@ -31,7 +33,12 @@ export default function RadSetup() {
 
   return (
     <div className="rad-page">
-      <div className="rad-title"><h2>Radiology Setup</h2><span className="cell-sub">Slots for booking at billing, the room on the token queue, and the preparation checklist - per modality</span></div>
+      <div className="rad-title"><h2>Radiology Setup</h2><span className="cell-sub">Slots, rooms and preparation per modality - and the report templates</span></div>
+      <div className="rad-tabs" style={{ marginBottom: 12 }}>
+        <button type="button" className={view === 'modalities' ? 'on' : ''} onClick={() => setView('modalities')}>Modalities &amp; Slots</button>
+        <button type="button" className={view === 'templates' ? 'on' : ''} onClick={() => setView('templates')}>Report Templates</button>
+      </div>
+      {view === 'templates' ? <RadTemplates /> : (<>
       <div className="card cell-sub" style={{ marginBottom: 12 }}>
         A test goes to Radiology when <b>Is Radiology</b> is ticked in Test Master. Its modality is the test&apos;s <b>group</b> (CT, MRI, USG, X-Ray…).
         Token numbers run from 1 each day.
@@ -66,6 +73,7 @@ export default function RadSetup() {
         <input placeholder="Add a modality name (must match the test group, e.g. CT)" value={newName} onChange={(e) => setNewName(e.target.value)} />
         <button type="submit" className="secondary">+ Add modality</button>
       </form>
+      </>)}
     </div>
   );
 }

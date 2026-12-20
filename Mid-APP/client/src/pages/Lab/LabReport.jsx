@@ -191,7 +191,8 @@ function buildUnits({ groups, trend, includeTrend, layout = 'department', accred
     // Tag the section's pieces, so a page its tests carry over onto repeats the group name at its top.
     units.slice(start).forEach((u) => { u.headKey = headKey; u.groupName = sec.name || null; });
   });
-  addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0, accreditationNote });
+  const onlyRadiology = groups.every((g) => g.tests.every((t) => t.radiology));
+  addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0, accreditationNote, onlyRadiology });
   return units;
 }
 
@@ -218,7 +219,50 @@ function TrendRow({ p, showTest = false }) {
 
 const AI_BADGE = <span className="trend-ai-badge">AI</span>;
 
+/**
+ * Report text from the radiology editor, cut into its top-level paragraphs /
+ * lists / tables / pictures, so a long report can run on to the next page
+ * between them. (The server keeps only plain formatting in it.)
+ */
+function htmlPieces(html) {
+  const doc = new DOMParser().parseFromString(`<div>${html || ''}</div>`, 'text/html');
+  const pieces = [];
+  let inline = '';
+  const flush = () => { if (inline.replace(/<br\s*\/?>/gi, '').replace(/&nbsp;/g, ' ').trim()) pieces.push(`<p>${inline}</p>`); inline = ''; };
+  doc.body.firstChild.childNodes.forEach((n) => {
+    const block = n.nodeType === 1 && /^(P|DIV|UL|OL|TABLE|H[1-6]|BLOCKQUOTE|HR|IMG)$/.test(n.nodeName);
+    if (!block) { inline += n.nodeType === 1 ? n.outerHTML : (n.textContent || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); return; }
+    flush();
+    const empty = n.nodeName !== 'IMG' && n.nodeName !== 'HR' && !n.textContent.trim() && !n.querySelector('img');
+    if (!empty) pieces.push(n.outerHTML);
+  });
+  flush();
+  return pieces;
+}
+
+/** A radiology exam on the report: Findings and Impression, as the radiologist wrote them. */
+function addRadiologyUnits(units, t, testIdx) {
+  [['Findings', t.radiology.findings, ''], ['Impression', t.radiology.impression, ' rad-impression']].forEach(([label, html, cls]) => {
+    const pieces = htmlPieces(html);
+    if (!pieces.length) return;
+    pieces.forEach((p, i) => units.push({
+      key: `t${testIdx}-${label}-${i}`, kind: 'block', testIdx, keepWithNext: false,
+      node: (
+        <div className="report-unit-pad report-rad">
+          {i === 0 && <div className="report-rad-label">{label.toUpperCase()}:</div>}
+          <div className={`rad-body${cls}`} dangerouslySetInnerHTML={{ __html: p }} />
+        </div>
+      ),
+    }));
+  });
+}
+
 function addTestUnits(units, t, testIdx, trendRows = []) {
+  if (t.radiology) {
+    units.push({ key: `t${testIdx}`, kind: 'title', testIdx, title: t.displayTitle || t.testName });
+    addRadiologyUnits(units, t, testIdx);
+    return;
+  }
   const hasValue = (p) => p.value != null && p.value.toString().trim() !== '';
   // Parameters left empty at result entry are optional and not printed.
   const numericParams = t.parameters.filter((p) => !p.isInterpretation && hasValue(p));
@@ -301,7 +345,7 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
 
 // After every group: any trend row not matched to a test on the report (e.g.
 // from an older server without barcodes), then the disclaimer.
-function addTrailingUnits(units, { unplacedTrend, hasTrend, accreditationNote }) {
+function addTrailingUnits(units, { unplacedTrend, hasTrend, accreditationNote, onlyRadiology = false }) {
   if (unplacedTrend.length > 0) {
     units.push({
       key: 'trend-head', kind: 'block', testIdx: null, keepWithNext: true,
@@ -318,8 +362,8 @@ function addTrailingUnits(units, { unplacedTrend, hasTrend, accreditationNote })
     node: (
       <p style={{ paddingTop: 18, margin: 0, fontSize: 12, color: '#64748b' }}>
         {accreditationNote && <span style={{ display: 'block', marginBottom: 4 }}>{accreditationNote}</span>}
-        This is a system-generated report. <span style={{ color: '#a21caf', fontWeight: 700 }}>Highlighted</span> values are
-        outside the normal reference range. Please correlate clinically.
+        This is a system-generated report.{onlyRadiology ? ' ' : <> <span style={{ color: '#a21caf', fontWeight: 700 }}>Highlighted</span> values are
+        outside the normal reference range. </>}Please correlate clinically.
         {hasTrend && ' AI Trend compares against this patient\'s own past results for the same parameter - it is not a clinical diagnosis.'}
       </p>
     ),
@@ -559,6 +603,14 @@ export default function LabReport({ publicToken, embedded } = {}) {
   }, []);
 
   useLayoutEffect(() => { measure(); }, [measure, units, includeHeader]);
+  // Pictures inside report text (radiology) change heights once loaded - re-measure then.
+  useEffect(() => {
+    const root = measureRef.current;
+    if (!root) return undefined;
+    const onLoad = (e) => { if (e.target?.tagName === 'IMG') measure(); };
+    root.addEventListener('load', onLoad, true);
+    return () => root.removeEventListener('load', onLoad, true);
+  }, [measure, report]);
   useEffect(() => { document.fonts?.ready.then(measure); }, [measure]);
 
   // Images (letterhead, signature) can change heights once loaded, and fonts

@@ -1,10 +1,12 @@
 const { Op } = require('sequelize');
 const {
-  RadiologyModality, RadiologyOrder, Bill, BillItem, Sample, Report, Patient, TestMaster, Client, ClientLocation, ReferralDoctor,
+  RadiologyModality, RadiologyOrder, RadiologyTemplate, Bill, BillItem, Sample, Report, Patient, TestMaster, Client, ClientLocation, ReferralDoctor,
 } = require('../models');
 const {
-  DEFAULTS, istToday, modalityOf, modalitySetup, slotsFor, toMin,
+  DEFAULTS, istToday, modalityOf, modalitySetup, slotsFor, toMin, cleanHtml, htmlToText, htmlHasContent,
 } = require('../utils/radiology');
+const { saveUpload } = require('../utils/fileStore');
+const { queueReportReadyIfComplete } = require('../utils/clientNotify');
 const { workLocationId } = require('../utils/location');
 const { getCurrentActor } = require('../utils/auditContext');
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
@@ -47,6 +49,7 @@ async function listModalities(req, res) {
       ...(row || { ...DEFAULTS, name, active: true }),
       saved: !!row,
       tests: tests.filter((t) => modalityOf(t).toLowerCase() === key).map((t) => t.testName),
+      testItems: tests.filter((t) => modalityOf(t).toLowerCase() === key).map((t) => ({ id: t.id, testName: t.testName })),
     };
   });
   return res.json(out);
@@ -125,6 +128,7 @@ function row(o, names) {
     queueStatus: o.queueStatus,
     calledAt: o.calledAt,
     billId: o.billId,
+    sampleId: o.sampleId,
     billNo: o.Bill?.billNo,
     billDate: o.Bill?.createdAt,
     refDoctor: o.Bill?.ReferralDoctor?.name || null,
@@ -202,7 +206,7 @@ async function getOrder(req, res) {
   return res.json({
     ...row(o, await locationNames(req.user.clientId)),
     prepItems: setup.prepItems || [],
-    previous: previous.map((p) => ({ id: p.id, date: p.approvedAt, testName: p.TestMaster?.testName, findings: p.report?.findings, impression: p.report?.impression })),
+    previous: previous.map((p) => ({ id: p.id, billId: p.billId, sampleId: p.sampleId, date: p.approvedAt, testName: p.TestMaster?.testName, findings: p.report?.findings, impression: htmlToText(p.report?.impression) })),
   });
 }
 
@@ -244,8 +248,8 @@ async function saveReport(req, res) {
   const action = String(req.body.action || 'draft');
   if (!['ACQUIRED', 'VERIFIED'].includes(o.status)) return res.status(400).json({ message: o.status === 'APPROVED' ? 'This report is already published' : 'Complete Image Acquisition first' });
   if (o.status === 'VERIFIED' && !can('rad-approval')) return res.status(400).json({ message: 'This report is already verified' });
-  const findings = clip(req.body.findings, 20000);
-  const impression = clip(req.body.impression, 5000);
+  const findings = cleanHtml(clip(req.body.findings, 200000));
+  const impression = cleanHtml(clip(req.body.impression, 50000));
   const now = new Date();
   const actor = getCurrentActor();
   const report = { findings, impression, savedAt: now, savedBy: actor };
@@ -253,7 +257,7 @@ async function saveReport(req, res) {
     await o.update({ report });
     return res.json({ message: 'Draft saved' });
   }
-  if (!findings && !impression) return res.status(400).json({ message: 'Enter the findings or impression first' });
+  if (!htmlHasContent(findings) && !htmlHasContent(impression)) return res.status(400).json({ message: 'Enter the findings or impression first' });
   if (action === 'approve' && !can('rad-approval')) return res.status(403).json({ message: 'You do not have the Report Authentication screen' });
   await o.update({ report, status: 'VERIFIED', verifiedAt: now, verifiedBy: actor });
   await Sample.update({ status: 'VERIFIED', resultEnteredAt: now, resultEnteredBy: actor }, { where: { id: o.sampleId } });
@@ -278,13 +282,17 @@ async function publish(req, o, deliveryIn) {
   const want = { whatsapp: !!deliveryIn.whatsapp, email: !!deliveryIn.email, print: !!deliveryIn.print };
   await o.update({ status: 'APPROVED', approvedAt: now, approvedBy: actor });
   await Sample.update({ status: 'RELEASED' }, { where: { id: o.sampleId } });
-  await Report.update({ status: 'RELEASED', releasedAt: now, verifiedAt: o.verifiedAt || now }, { where: { sampleId: o.sampleId } });
+  // The approving doctor's signature (Report Branding) prints on the report, as for lab tests.
+  await Report.update({
+    status: 'RELEASED', releasedAt: now, verifiedAt: o.verifiedAt || now, releasedByUserId: req.user.type === 'CLIENT_USER' ? req.user.id : null, releasedBy: actor,
+  }, { where: { sampleId: o.sampleId } });
+  if (o.billId) queueReportReadyIfComplete(o.billId).catch(() => {}); // the whole order done: same notice as lab reports
 
   const client = await Client.findByPk(req.user.clientId, { attributes: ['clientName', 'brandingName'] });
   const lab = client?.brandingName || client?.clientName || 'the lab';
   const p = o.Patient;
   const test = o.TestMaster?.testName || 'Radiology';
-  const text = `${test}\n\nFINDINGS:\n${o.report?.findings || '-'}\n\nIMPRESSION:\n${o.report?.impression || '-'}`;
+  const text = `${test}\n\nFINDINGS:\n${htmlToText(o.report?.findings) || '-'}\n\nIMPRESSION:\n${htmlToText(o.report?.impression) || '-'}`;
   const results = {};
   if (want.whatsapp) {
     if (!p?.mobile) results.whatsapp = 'No mobile number on file';
@@ -303,7 +311,7 @@ async function publish(req, o, deliveryIn) {
         const r = await sendEmail({
           to: p.email,
           subject: `Your ${test} report from ${lab} - Order ${o.Bill?.billNo || ''}`,
-          html: `<p>Hi ${esc(p.name)},</p><p>Your ${esc(test)} report from ${esc(lab)} is ready.</p><h4>Findings</h4><pre style="font-family:inherit;white-space:pre-wrap">${esc(o.report?.findings)}</pre><h4>Impression</h4><pre style="font-family:inherit;white-space:pre-wrap">${esc(o.report?.impression)}</pre><p>Thank you!</p>`,
+          html: `<p>Hi ${esc(p.name)},</p><p>Your ${esc(test)} report from ${esc(lab)} is ready.</p><h4>Findings</h4><pre style="font-family:inherit;white-space:pre-wrap">${esc(htmlToText(o.report?.findings))}</pre><h4>Impression</h4><pre style="font-family:inherit;white-space:pre-wrap">${esc(htmlToText(o.report?.impression))}</pre><p>Thank you!</p>`,
         });
         results.email = sentText(r);
       } catch (err) { results.email = err.message || 'Not sent'; }
@@ -321,7 +329,7 @@ async function approve(req, res) {
   if (o.status !== 'VERIFIED') return res.status(400).json({ message: o.status === 'APPROVED' ? 'Already published' : 'Verify the report first' });
   // The authenticating doctor may correct the text before publishing.
   if (req.body.findings !== undefined || req.body.impression !== undefined) {
-    await o.update({ report: { ...(o.report || {}), findings: clip(req.body.findings ?? o.report?.findings, 20000), impression: clip(req.body.impression ?? o.report?.impression, 5000), savedAt: new Date(), savedBy: getCurrentActor() } });
+    await o.update({ report: { ...(o.report || {}), findings: cleanHtml(clip(req.body.findings ?? o.report?.findings, 200000)), impression: cleanHtml(clip(req.body.impression ?? o.report?.impression, 50000)), savedAt: new Date(), savedBy: getCurrentActor() } });
   }
   const result = await publish(req, o, req.body.delivery || {});
   return res.json({ message: `Authenticated and published${result.text ? ` - ${result.text}` : ''}`, delivery: result });
@@ -335,6 +343,60 @@ async function sendBack(req, res) {
   await o.update({ status: 'ACQUIRED', verifiedAt: null, verifiedBy: null });
   await Sample.update({ status: 'COLLECTED' }, { where: { id: o.sampleId } });
   return res.json({ message: 'Sent back to Reporting' });
+}
+
+// ---------------- Report templates ----------------
+
+function templateJson(t) {
+  return { id: t.id, name: t.name, modality: t.modality || '', testId: t.testId || null, testName: t.TestMaster?.testName || null, findings: t.findings || '', impression: t.impression || '', active: t.active };
+}
+
+// GET /api/radiology/templates?all=1 - active ones (all=1: inactive too, for Setup).
+async function listTemplates(req, res) {
+  const where = { clientId: req.user.clientId };
+  if (!req.query.all) where.active = true;
+  const rows = await RadiologyTemplate.findAll({ where, include: [{ model: TestMaster, attributes: ['testName'] }], order: [['name', 'ASC']] });
+  return res.json(rows.map(templateJson));
+}
+
+// POST /api/radiology/templates  |  PUT /api/radiology/templates/:id
+// { name, modality?, testId?, findings, impression, active? }
+async function saveTemplate(req, res) {
+  const { clientId } = req.user;
+  const name = clip(req.body.name, 120);
+  if (!name) return res.status(400).json({ message: 'Enter the template name' });
+  const findings = cleanHtml(clip(req.body.findings, 200000));
+  const impression = cleanHtml(clip(req.body.impression, 50000));
+  if (!htmlHasContent(findings) && !htmlHasContent(impression)) return res.status(400).json({ message: 'Enter the findings or impression for the template' });
+  let testId = Number(req.body.testId) || null;
+  if (testId && !(await TestMaster.count({ where: { id: testId, clientId, isRadiology: true } }))) testId = null;
+  const fields = { name, modality: clip(req.body.modality, 80) || null, testId, findings, impression, active: req.body.active === undefined ? true : !!req.body.active };
+  let t;
+  if (req.params.id) {
+    t = await RadiologyTemplate.findOne({ where: { id: Number(req.params.id) || 0, clientId } });
+    if (!t) return res.status(404).json({ message: 'Template not found' });
+    await t.update(fields);
+  } else {
+    if (await RadiologyTemplate.count({ where: { clientId, name } })) return res.status(409).json({ message: `A template named "${name}" already exists` });
+    t = await RadiologyTemplate.create({ clientId, ...fields });
+  }
+  return res.json({ message: req.params.id ? 'Template saved' : 'Template created', template: templateJson(t) });
+}
+
+// DELETE /api/radiology/templates/:id
+async function deleteTemplate(req, res) {
+  const n = await RadiologyTemplate.destroy({ where: { id: Number(req.params.id) || 0, clientId: req.user.clientId } });
+  if (!n) return res.status(404).json({ message: 'Template not found' });
+  return res.json({ message: 'Template deleted' });
+}
+
+// POST /api/radiology/images (multipart "image") - a picture for a report or template.
+async function uploadImage(req, res) {
+  if (!req.file) return res.status(400).json({ message: 'Choose an image' });
+  if (!/^image\/(png|jpe?g|gif|webp|bmp)$/i.test(req.file.mimetype || '')) return res.status(400).json({ message: 'Only PNG, JPG, GIF or WebP images' });
+  const name = `rad-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const url = await saveUpload(req.user.clientId, name, req.file);
+  return res.json({ url });
 }
 
 // ---------------- Token queue & display ----------------
@@ -411,5 +473,6 @@ async function queueAction(req, res) {
 }
 
 module.exports = {
+  listTemplates, saveTemplate, deleteTemplate, uploadImage,
   listModalities, saveModality, getSlots, listOrders, getOrder, prepare, acquire, saveReport, approve, sendBack, getQueue, callNext, queueAction,
 };

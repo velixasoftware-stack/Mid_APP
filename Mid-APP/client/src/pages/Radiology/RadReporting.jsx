@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import RichEditor from '../../components/RichEditor';
 import {
-  RadWorklist, PatientStrip, useRadOrders, DeliveryOptions, printRadReport, who, when, dateText,
+  RadWorklist, PatientStrip, useRadOrders, DeliveryOptions, openRadReport, TemplatePicker, who, when, dateText,
 } from './common';
 
 /**
@@ -23,11 +24,12 @@ export default function RadReporting() {
   const [delivery, setDelivery] = useState({ whatsapp: true, email: false, print: false });
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [editorKey, setEditorKey] = useState(0); // reloads the editors (exam opened, template picked)
 
   useEffect(() => {
     if (!sel) { setDetail(null); return; }
     api.get(`/radiology/orders/${sel.id}`).then((r) => {
-      setDetail(r.data); setFindings(r.data.report?.findings || ''); setImpression(r.data.report?.impression || ''); setTab('report'); setMsg(null);
+      setDetail(r.data); setFindings(r.data.report?.findings || ''); setImpression(r.data.report?.impression || ''); setTab('report'); setMsg(null); setEditorKey((k) => k + 1);
     }).catch(() => setDetail(null));
   }, [sel]);
 
@@ -36,7 +38,7 @@ export default function RadReporting() {
     try {
       const { data } = await api.post(`/radiology/orders/${sel.id}/report`, { findings, impression, action, delivery });
       setMsg({ ok: true, text: data.message });
-      if (action === 'approve' && delivery.print) printRadReport({ ...detail, report: { findings, impression }, verifiedBy: auth?.user?.username, approvedBy: auth?.user?.username, approvedAt: new Date() }, auth?.client?.clientName);
+      if (action === 'approve' && delivery.print) openRadReport(detail);
       if (action !== 'draft') { await list.load(); setSel(null); }
     } catch (err) { setMsg({ ok: false, text: err.response?.data?.message || 'Could not save' }); } finally { setBusy(false); }
   }
@@ -61,12 +63,12 @@ export default function RadReporting() {
               </div>
               {tab === 'report' && (
                 <div className="rad-report">
-                  <label><span>FINDINGS</span>
-                    <textarea rows={9} value={findings} onChange={(e) => setFindings(e.target.value)} placeholder="Liver, spleen, pancreas and kidneys are normal in size and appearance…" />
-                  </label>
-                  <label><span>IMPRESSION</span>
-                    <textarea rows={3} value={impression} onChange={(e) => setImpression(e.target.value)} placeholder="No significant abnormality detected." />
-                  </label>
+                  <TemplatePicker exam={detail} findings={findings} impression={impression}
+                    onPick={(t) => { setFindings(t.findings || ''); setImpression(t.impression || ''); setEditorKey((k) => k + 1); }} />
+                  <div className="rad-ed-label">FINDINGS</div>
+                  <RichEditor value={findings} onChange={setFindings} resetKey={editorKey} minHeight={220} placeholder="Liver, spleen, pancreas and kidneys are normal in size and appearance…" />
+                  <div className="rad-ed-label">IMPRESSION</div>
+                  <RichEditor value={impression} onChange={setImpression} resetKey={editorKey} minHeight={70} placeholder="No significant abnormality detected." />
                   {detail.report?.savedAt && <div className="cell-sub">Draft saved {when(detail.report.savedAt)} by {who(detail.report.savedBy)}</div>}
                 </div>
               )}
@@ -75,7 +77,7 @@ export default function RadReporting() {
                   {(detail.previous || []).map((p) => (
                     <div key={p.id} className="rad-prev">
                       <strong>{p.testName}</strong> <span className="cell-sub">{dateText(p.date)}</span>
-                      <div><b>Impression:</b> {p.impression || '—'}</div>
+                      <div><b>Impression:</b> {p.impression || '—'} <button type="button" className="link-btn" onClick={() => openRadReport(p)}>View report</button></div>
                     </div>
                   ))}
                   {(detail.previous || []).length === 0 && <span className="cell-sub">No earlier radiology reports for this patient.</span>}

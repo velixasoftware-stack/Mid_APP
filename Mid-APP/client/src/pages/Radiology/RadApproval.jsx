@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
-import { useAuth } from '../../context/AuthContext';
+import RichEditor, { toHtml } from '../../components/RichEditor';
+import LabReport from '../Lab/LabReport';
 import {
-  RadWorklist, useRadOrders, DeliveryOptions, printRadReport, ageGender, dateText, ampm, who, when,
+  RadWorklist, useRadOrders, DeliveryOptions, openRadReport, TemplatePicker, ageGender, dateText, ampm, who, when,
 } from './common';
 
 /**
@@ -12,7 +13,6 @@ import {
  * report to the radiologist.
  */
 export default function RadApproval() {
-  const { auth } = useAuth();
   const [show, setShow] = useState('TODO');
   const list = useRadOrders(show === 'TODO' ? 'APPROVAL' : 'DONE', { datedByDefault: show !== 'TODO' });
   const [sel, setSel] = useState(null);
@@ -24,11 +24,13 @@ export default function RadApproval() {
   const [ticked, setTicked] = useState(() => new Set());
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [editorKey, setEditorKey] = useState(0);
+  const [preview, setPreview] = useState(null); // the report in the lab's report format
 
   useEffect(() => {
     if (!sel) { setDetail(null); return; }
     api.get(`/radiology/orders/${sel.id}`).then((r) => {
-      setDetail(r.data); setFindings(r.data.report?.findings || ''); setImpression(r.data.report?.impression || ''); setEdit(false);
+      setDetail(r.data); setFindings(r.data.report?.findings || ''); setImpression(r.data.report?.impression || ''); setEdit(false); setEditorKey((k) => k + 1);
     }).catch(() => setDetail(null));
   }, [sel]);
 
@@ -42,7 +44,7 @@ export default function RadApproval() {
         done.push(data.message);
         if (delivery.print) {
           const { data: full } = await api.get(`/radiology/orders/${id}`); // eslint-disable-line no-await-in-loop
-          printRadReport(full, auth?.client?.clientName);
+          openRadReport(full);
         }
       }
       setMsg({ ok: true, text: ids.length > 1 ? `${ids.length} reports published` : done[0] });
@@ -79,8 +81,10 @@ export default function RadApproval() {
               <div className="rad-preview-head">
                 <h4 className="rad-sec" style={{ margin: 0 }}>Report Preview</h4>
                 <span style={{ display: 'flex', gap: 6 }}>
-                  {detail.status === 'VERIFIED' && <button type="button" className="secondary" onClick={() => setEdit((x) => !x)}>{edit ? 'Preview' : 'Edit'}</button>}
-                  <button type="button" className="secondary" title="Print" onClick={() => printRadReport({ ...detail, report: { findings, impression } }, auth?.client?.clientName)}>🖨 Print</button>
+                  {detail.status === 'VERIFIED' && <button type="button" className="secondary" onClick={() => { setEdit((x) => !x); setEditorKey((k) => k + 1); }}>{edit ? 'Done editing' : '✎ Edit'}</button>}
+                  {detail.status === 'APPROVED'
+                    ? <button type="button" className="secondary" title="Open the report to print" onClick={() => openRadReport(detail)}>🖨 Print</button>
+                    : <button type="button" className="secondary" title="See it as it will print" disabled={edit} onClick={() => setPreview({ billId: detail.billId, ids: String(detail.sampleId) })}>👁 Report Preview</button>}
                 </span>
               </div>
               <div className="rad-paper">
@@ -94,13 +98,18 @@ export default function RadApproval() {
                 </table>
                 {edit ? (
                   <>
-                    <label><span>FINDINGS</span><textarea rows={7} value={findings} onChange={(e) => setFindings(e.target.value)} /></label>
-                    <label><span>IMPRESSION</span><textarea rows={3} value={impression} onChange={(e) => setImpression(e.target.value)} /></label>
+                    <TemplatePicker exam={detail} findings={findings} impression={impression}
+                      onPick={(t) => { setFindings(t.findings || ''); setImpression(t.impression || ''); setEditorKey((k) => k + 1); }} />
+                    <div className="rad-ed-label">FINDINGS</div>
+                    <RichEditor value={findings} onChange={setFindings} resetKey={editorKey} minHeight={200} />
+                    <div className="rad-ed-label">IMPRESSION</div>
+                    <RichEditor value={impression} onChange={setImpression} resetKey={editorKey} minHeight={60} />
+                    <p className="cell-sub">Your changes are saved when you Authenticate &amp; Publish.</p>
                   </>
                 ) : (
                   <>
-                    <h4>FINDINGS:</h4><p className="rad-pre">{findings || '—'}</p>
-                    <h4>IMPRESSION:</h4><p className="rad-pre"><b>{impression || '—'}</b></p>
+                    <h4>FINDINGS:</h4><div className="rad-body" dangerouslySetInnerHTML={{ __html: toHtml(findings) || '—' }} />
+                    <h4>IMPRESSION:</h4><div className="rad-body rad-impression" dangerouslySetInnerHTML={{ __html: toHtml(impression) || '—' }} />
                   </>
                 )}
                 <div className="cell-sub">Reported by {who(detail.verifiedBy)} · {when(detail.verifiedAt)}{detail.approvedBy ? ` · Authenticated by ${who(detail.approvedBy)} · ${when(detail.approvedAt)}` : ''}</div>
@@ -122,6 +131,14 @@ export default function RadApproval() {
           )}
         </div>
       </div>
+      {preview && (
+        <div className="rd-report-window" role="dialog" aria-label="Report preview">
+          <button type="button" className="rd-report-window-x no-print" onClick={() => setPreview(null)} aria-label="Close preview">×</button>
+          <div className="rd-report-window-inner">
+            <LabReport embedded={{ ...preview, onClose: () => setPreview(null) }} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

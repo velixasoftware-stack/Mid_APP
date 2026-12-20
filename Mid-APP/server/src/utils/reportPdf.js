@@ -1,5 +1,6 @@
 const PDFDocument = require('pdfkit');
 const { StoredFile } = require('../models');
+const { htmlToText, htmlImages } = require('./radiology');
 
 /**
  * The released lab report as a PDF (A4), built on the server so it can be
@@ -188,6 +189,29 @@ async function buildReportPdf(report) {
         doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text('Gross Description', SIDE, y + 2, { width: tw });
         doc.fillColor(DARK).font('Helvetica').fontSize(9).text(body, SIDE, doc.y + 1, { width: tw });
         y = doc.y + 6;
+      }
+      // Radiology exam: Findings and Impression (text), then its pictures.
+      if (t.radiology) {
+        for (const [label, html] of [['FINDINGS', t.radiology.findings], ['IMPRESSION', t.radiology.impression]]) {
+          const body = htmlToText(html);
+          if (!body) continue; // eslint-disable-line no-continue
+          for (const [pi, para] of body.split(/\n/).entries()) {
+            const h = textHeight(para || ' ', label === 'IMPRESSION' ? 'Helvetica-Bold' : 'Helvetica', 9.5, tw) + (pi === 0 ? 18 : 3);
+            if (ensure(h)) testTitle(titleOf(t), true);
+            if (pi === 0) { doc.fillColor(DARK).font('Helvetica-Bold').fontSize(10).text(label, SIDE, y + 4, { width: tw }); y = doc.y + 2; }
+            doc.fillColor(DARK).font(label === 'IMPRESSION' ? 'Helvetica-Bold' : 'Helvetica').fontSize(9.5).text(para || ' ', SIDE, y, { width: tw });
+            y = doc.y + 1;
+          }
+          y += 6;
+        }
+        for (const url of [...htmlImages(t.radiology.findings), ...htmlImages(t.radiology.impression)]) {
+          const img = await loadImage(url); // eslint-disable-line no-await-in-loop
+          if (!img) continue; // eslint-disable-line no-continue
+          if (ensure(190)) testTitle(titleOf(t), true);
+          try { doc.image(img, SIDE, y, { fit: [tw, 180], align: 'center' }); y += 186; } catch { /* unreadable image */ }
+        }
+        y += 8;
+        continue; // eslint-disable-line no-continue
       }
       if (rows.length) tableHead();
       for (const p of rows) {

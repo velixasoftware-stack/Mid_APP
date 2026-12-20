@@ -2,8 +2,9 @@ const crypto = require('crypto');
 const { Op } = require('sequelize');
 const {
   sequelize, Sample, SampleBatch, BillItem, TestMaster, ParameterMaster, Result, Report, Bill, Patient, Client,
-  ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen, ClientLocation,
+  ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen, ClientLocation, RadiologyOrder,
 } = require('../models');
+const { asHtml } = require('../utils/radiology');
 const { sampleLocationWhere, barcodeReceiveRequired, workLocationId, processedAt } = require('../utils/location');
 const { buildParameterInsight } = require('../utils/trendInsights');
 const { resolveNormalRange, printedRangeText } = require('../utils/normalRange');
@@ -662,9 +663,12 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
     ],
   });
   const releasedSamples = provisionalIds
-    ? samples.filter((s) => provisionalIds.includes(s.id) && s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED' && !s.isRadiology)
-    : samples.filter((s) => s.status === 'RELEASED' && !s.isRadiology); // radiology reports print from the Radiology module
+    ? samples.filter((s) => provisionalIds.includes(s.id) && s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED')
+    : samples.filter((s) => s.status === 'RELEASED');
   if (releasedSamples.length === 0) return null;
+  // Radiology exams: their report text (Findings / Impression) from the Radiology module.
+  const radIds = releasedSamples.filter((s) => s.isRadiology).map((s) => s.id);
+  const radBySample = new Map(radIds.length ? (await RadiologyOrder.findAll({ where: { clientId, sampleId: radIds } })).map((o) => [o.sampleId, o]) : []);
   // This client's own specimen per test, where it set one (else Chief Admin's sample type).
   const specimenByTestId = new Map((await ClientTestSpecimen.findAll({
     where: { clientId: bill.clientId, testId: [...new Set(releasedSamples.map((s) => s.BillItem.TestMaster.id))] },
@@ -688,12 +692,18 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
   };
   const doctor = signatureFor(releasedSamples);
 
+  const radiologyJson = (s) => {
+    const o = radBySample.get(s.id);
+    if (!s.isRadiology || !o) return null;
+    return { modality: o.modality, findings: asHtml(o.report?.findings), impression: asHtml(o.report?.impression) };
+  };
   const testJson = (s) => ({
+    radiology: radiologyJson(s),
     testName: s.BillItem.TestMaster.testName,
     testCode: s.BillItem.TestMaster.testCode,
     // This client's own specimen if it set one, else Chief Admin's - printed in bold under the test's results.
-    sampleType: specimenByTestId.get(s.BillItem.TestMaster.id) || s.BillItem.TestMaster.sampleType || null,
-    interpretation: s.BillItem.TestMaster.interpretation,
+    sampleType: s.isRadiology ? null : (specimenByTestId.get(s.BillItem.TestMaster.id) || s.BillItem.TestMaster.sampleType || null),
+    interpretation: s.isRadiology ? null : s.BillItem.TestMaster.interpretation,
     barcode: s.barcode,
     collectedAt: s.collectedAt,
     releasedAt: s.Report.releasedAt,

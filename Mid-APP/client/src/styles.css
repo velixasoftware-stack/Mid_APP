@@ -2592,3 +2592,27 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .tv-next span { font-size: 11px; font-weight: 800; letter-spacing: 2.5px; color: #3b82f6; }
 .tv-next div { font-size: 17px; font-weight: 600; margin-top: 4px; }
 .tv-next b { font-size: 34px; color: #60a5fa; margin-right: 10px; vertical-align: middle; }
+
+/* ---- Report editor (radiology findings / impression, templates) ---- */
+.rich-ed { border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; margin-bottom: 10px; overflow: hidden; }
+.rich-ed:focus-within { border-color: #14b8a6; box-shadow: 0 0 0 3px rgba(20, 184, 166, .15); }
+.rich-ed-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 6px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+.rich-ed-bar button { background: transparent; color: #334155; border: 1px solid transparent; box-shadow: none; padding: 3px 6px; min-width: 26px; font-size: 13px; border-radius: 5px; line-height: 1.4; }
+.rich-ed-bar button:hover:not(:disabled) { background: #e2e8f0; border-color: #cbd5e1; }
+.rich-ed-sep { width: 1px; height: 18px; background: #e2e8f0; margin: 0 2px; }
+.rich-ed-box { padding: 10px 12px; outline: none; overflow-y: auto; max-height: 520px; font-size: 14px; line-height: 1.55; color: #0f172a; }
+.rich-ed-box:empty::before { content: attr(data-placeholder); color: #94a3b8; }
+.rad-ed-label { font-weight: 700; font-size: 12.5px; color: #334155; margin: 6px 0 4px; letter-spacing: .3px; }
+.rad-body p { margin: 0 0 6px; }
+.rad-body h1, .rad-body h2, .rad-body h3, .rad-body h4 { margin: 8px 0 4px; font-size: 15px; }
+.rad-body ul, .rad-body ol { margin: 0 0 6px; padding-left: 22px; }
+.rad-body table { border-collapse: collapse; margin: 4px 0 8px; }
+.rad-body td, .rad-body th { border: 1px solid #94a3b8; padding: 4px 8px; min-width: 40px; vertical-align: top; }
+.rad-body img { max-width: 100%; height: auto; display: block; margin: 6px auto; }
+.rad-impression { font-weight: 700; }
+.rad-tpl { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.rad-tpl label { display: flex; flex-direction: column; gap: 3px; flex: 1 1 260px; margin: 0; }
+.rad-tpl label > span { font-weight: 700; font-size: 12.5px; color: #334155; }
+.report-rad .report-rad-label { font-weight: 700; font-size: 13px; margin: 6px 0 3px; letter-spacing: .3px; }
+.report-rad .rad-body { font-size: 13px; line-height: 1.5; }
+.report-rad .rad-body img { max-height: 240mm; }

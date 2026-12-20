@@ -29,6 +29,15 @@ router.post('/orders/:id/report', requireScreen('rad-reporting'), c.saveReport);
 router.post('/orders/:id/approve', requireScreen('rad-approval'), c.approve);
 router.post('/orders/:id/send-back', requireScreen('rad-approval'), c.sendBack);
 
+const multer = require('multer');
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+const WRITERS = ['rad-reporting', 'rad-approval', 'rad-setup'];
+router.get('/templates', requireScreen(...WRITERS), c.listTemplates);
+router.post('/templates', requireScreen(...WRITERS), c.saveTemplate);
+router.put('/templates/:id', requireScreen(...WRITERS), c.saveTemplate);
+router.delete('/templates/:id', requireScreen(...WRITERS), c.deleteTemplate);
+router.post('/images', requireScreen(...WRITERS), upload.single('image'), c.uploadImage);
+
 router.get('/queue', requireScreen('rad-queue', 'rad-display'), c.getQueue);
 router.post('/queue/call-next', requireScreen('rad-queue'), c.callNext);
 router.post('/orders/:id/queue', requireScreen('rad-queue'), c.queueAction);

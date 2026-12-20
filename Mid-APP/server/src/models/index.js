@@ -1025,6 +1025,20 @@ const RadiologyModality = sequelize.define('RadiologyModality', {
 // Radiology: one radiology test on a bill - its booked slot and day token, and
 // its way through Patient Preparation -> Image Acquisition -> Reporting &
 // Verification -> Authentication & Delivery.
+// Report templates for the radiologist (Findings + Impression), for one test,
+// one modality, or any radiology exam (both empty).
+const RadiologyTemplate = sequelize.define('RadiologyTemplate', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  name: { type: DataTypes.STRING(120), allowNull: false },
+  modality: { type: DataTypes.STRING(80) },
+  testId: { type: DataTypes.INTEGER },
+  findings: { type: DataTypes.TEXT },
+  impression: { type: DataTypes.TEXT },
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  ...AUDIT_FIELDS,
+}, { tableName: 'radiology_template', indexes: [{ fields: ['clientId'] }] });
+
 const RadiologyOrder = sequelize.define('RadiologyOrder', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   clientId: { type: DataTypes.INTEGER, allowNull: false },
@@ -1380,6 +1394,7 @@ RadiologyOrder.belongsTo(Sample, { foreignKey: 'sampleId' });
 RadiologyOrder.belongsTo(Patient, { foreignKey: 'patientId' });
 RadiologyOrder.belongsTo(TestMaster, { foreignKey: 'testId' });
 Bill.hasMany(RadiologyOrder, { foreignKey: 'billId' });
+RadiologyTemplate.belongsTo(TestMaster, { foreignKey: 'testId' });
 
 SampleBatch.hasMany(Sample, { foreignKey: 'sampleBatchId' });
 Sample.belongsTo(SampleBatch, { foreignKey: 'sampleBatchId' });
@@ -1389,6 +1404,7 @@ module.exports = {
   SampleBatch,
   RadiologyModality,
   RadiologyOrder,
+  RadiologyTemplate,
   ChiefAdmin,
   NotificationSetting,
   NotificationTemplate,

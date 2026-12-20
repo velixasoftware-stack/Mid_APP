@@ -7,7 +7,6 @@ export const who = (by) => String(by || '').replace(/\s*\([^)]*\)\s*$/, '');
 export const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 export const dateText = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const ageGender = (o) => [o.age != null ? `${o.age} ${String(o.ageUnit || 'Years').charAt(0)}` : null, o.gender ? o.gender.charAt(0) : null].filter(Boolean).join(' / ');
-const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export const STATUS_LABEL = {
   SCHEDULED: 'Scheduled', PREPARED: 'Prepared', ACQUIRED: 'To be reported', VERIFIED: 'To authenticate', APPROVED: 'Published',
@@ -99,27 +98,65 @@ export function PatientStrip({ o, right = null }) {
   );
 }
 
-/** Opens the printable radiology report. */
-export function printRadReport(o, labName) {
-  const win = window.open('', '_blank', 'width=900,height=760');
-  if (!win) return;
-  const para = (t) => esc(t || '-').replace(/\n/g, '<br>');
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(o.testName)} - ${esc(o.patient)}</title>
-<style>body{font-family:Arial,sans-serif;margin:28px;color:#111}h1{font-size:20px;margin:0}h2{text-align:center;font-size:17px;margin:18px 0 10px;letter-spacing:1px}
-.info{width:100%;border-collapse:collapse;font-size:13px;border:1px solid #999}.info td{padding:5px 8px}.info td.k{color:#444;width:120px}
-h3{font-size:14px;margin:18px 0 6px}.txt{font-size:13.5px;line-height:1.55}.sign{display:flex;justify-content:space-between;margin-top:46px;font-size:12.5px}
-.head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #111;padding-bottom:8px}</style></head><body>
-<div class="head"><h1>${esc(labName || '')}</h1><span style="font-size:12px">Order No: ${esc(o.billNo)}</span></div>
-<h2>RADIOLOGY REPORT</h2>
-<table class="info"><tr><td class="k">Patient Name</td><td><b>${esc(o.patient)}</b></td><td class="k">UMR</td><td>${esc(o.umr)}</td></tr>
-<tr><td class="k">Age / Gender</td><td>${esc(ageGender(o))}</td><td class="k">Token</td><td>${esc(o.tokenNo)}</td></tr>
-<tr><td class="k">Exam</td><td>${esc(o.testName)}</td><td class="k">Study Date</td><td>${esc(dateText(o.slotDate))}${o.slotTime ? `, ${esc(ampm(o.slotTime))}` : ''}</td></tr>
-<tr><td class="k">Modality</td><td>${esc(o.modality)}</td><td class="k">Ref. Doctor</td><td>${esc(o.refDoctor || '-')}</td></tr></table>
-<h3>FINDINGS:</h3><div class="txt">${para(o.report?.findings)}</div>
-<h3>IMPRESSION:</h3><div class="txt"><b>${para(o.report?.impression)}</b></div>
-<div class="sign"><span>${o.verifiedBy ? `Reported by: ${esc(who(o.verifiedBy))}` : ''}</span><span>${o.approvedBy ? `Authenticated by: ${esc(who(o.approvedBy))}<br>${esc(when(o.approvedAt))}` : ''}</span></div>
-<script>window.onload=function(){setTimeout(function(){window.print()},200)}</script></body></html>`);
-  win.document.close();
+/**
+ * Opens the report in the lab's normal report format (letterhead, patient
+ * box, signature, footer): the published report, or - before it is
+ * published - a provisional preview of this exam.
+ */
+export function openRadReport(o, { provisional = false } = {}) {
+  if (!o?.billId) return;
+  const url = provisional && o.sampleId ? `/app/report/${o.billId}?provisional=1&ids=${o.sampleId}` : `/app/report/${o.billId}`;
+  window.open(url, '_blank');
+}
+
+/**
+ * Report templates: pick one to fill Findings + Impression (this exam's own
+ * test first, then its modality, then the general ones), or save the current
+ * text as a new template.
+ */
+export function TemplatePicker({ exam, findings, impression, onPick }) {
+  const [list, setList] = useState([]);
+  const [picked, setPicked] = useState('');
+  const [note, setNote] = useState(null);
+  const load = useCallback(() => api.get('/radiology/templates').then((r) => setList(r.data)).catch(() => setList([])), []);
+  useEffect(() => { load(); }, [load]);
+  const rank = (t) => (t.testId && t.testId === exam?.testId ? 0 : t.modality && t.modality.toLowerCase() === String(exam?.modality || '').toLowerCase() ? 1 : !t.testId && !t.modality ? 2 : 3);
+  const sorted = [...list].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const forThis = sorted.filter((t) => rank(t) < 3);
+  const others = sorted.filter((t) => rank(t) === 3);
+  const hasText = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() || /<img/i.test(h || '');
+
+  function apply(id) {
+    setPicked(id); setNote(null);
+    const t = list.find((x) => String(x.id) === String(id));
+    if (!t) return;
+    if ((hasText(findings) || hasText(impression)) && !window.confirm(`Replace the report text with the template "${t.name}"?`)) { setPicked(''); return; }
+    onPick(t);
+  }
+  async function saveAsTemplate() {
+    setNote(null);
+    if (!hasText(findings) && !hasText(impression)) { setNote({ ok: false, text: 'Type the findings first, then save them as a template' }); return; }
+    const name = window.prompt('Template name', exam?.testName ? `${exam.testName} - Normal` : '');
+    if (!name || !name.trim()) return;
+    const forTest = window.confirm(`Use this template only for "${exam?.testName}"?\n\nOK = only this test   ·   Cancel = every ${exam?.modality || 'radiology'} exam`);
+    try {
+      const { data } = await api.post('/radiology/templates', { name: name.trim(), testId: forTest ? exam?.testId : null, modality: exam?.modality || null, findings, impression });
+      setNote({ ok: true, text: data.message }); load();
+    } catch (err) { setNote({ ok: false, text: err.response?.data?.message || 'Could not save the template' }); }
+  }
+  return (
+    <div className="rad-tpl">
+      <label><span>Template</span>
+        <select value={picked} onChange={(e) => apply(e.target.value)}>
+          <option value="">{list.length ? '- Choose a template -' : 'No templates yet'}</option>
+          {forThis.length > 0 && <optgroup label={`For ${exam?.testName || 'this exam'}`}>{forThis.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
+          {others.length > 0 && <optgroup label="Other templates">{others.map((t) => <option key={t.id} value={t.id}>{t.name}{t.testName ? ` (${t.testName})` : t.modality ? ` (${t.modality})` : ''}</option>)}</optgroup>}
+        </select>
+      </label>
+      <button type="button" className="secondary" onClick={saveAsTemplate}>＋ Save as Template</button>
+      {note && <span className={note.ok ? 'rad-ok' : 'error-text'}>{note.text}</span>}
+    </div>
+  );
 }
 
 /** Delivery tick boxes (Authentication, and a doctor's Verify & Approve). */
