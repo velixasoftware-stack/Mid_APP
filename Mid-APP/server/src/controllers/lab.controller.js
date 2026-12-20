@@ -4,7 +4,7 @@ const {
   sequelize, Sample, SampleBatch, BillItem, TestMaster, ParameterMaster, Result, Report, Bill, Patient, Client,
   ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen, ClientLocation,
 } = require('../models');
-const { sampleLocationWhere, barcodeReceiveRequired } = require('../utils/location');
+const { sampleLocationWhere, barcodeReceiveRequired, workLocationId, processedAt } = require('../utils/location');
 const { buildParameterInsight } = require('../utils/trendInsights');
 const { resolveNormalRange, printedRangeText } = require('../utils/normalRange');
 const { sendEmail, sendWhatsApp } = require('../utils/notify');
@@ -156,6 +156,9 @@ async function listSamples(req, res) {
   const stage = wantStage ? (wantStage === 'COLLECTION' ? 'collection' : 'both') : !status ? 'both' : status === 'PENDING_COLLECTION' ? 'collection' : 'processing';
   const where = { clientId, ...sampleLocationWhere(req, stage) };
   if (status) where.status = status;
+  // Sample Receiving lists only what is processed at the center logged in at - a
+  // sample sent from AMEERPET to KUKATPALLY shows at KUKATPALLY, not AMEERPET.
+  if (wantStage === 'BARCODE_RECEIVE' && workLocationId(req)) where[Op.and] = [processedAt(workLocationId(req))];
 
   const needReceive = await barcodeReceiveRequired(clientId);
   let samples = await Sample.findAll({ where, include: buildSampleIncludes(clientId), order: [['createdAt', 'DESC']] });
@@ -266,8 +269,8 @@ async function receiveSamples(req, res) {
   const ids = [...new Set((req.body.sampleIds || []).map(Number).filter(Boolean))];
   if (barcodes.length === 0 && ids.length === 0) return res.status(400).json({ message: 'Scan or enter a barcode, order number or Send No' });
 
-  // Received at the location that processes the test.
-  const where = { clientId, ...sampleLocationWhere(req, 'processing') };
+  // Received at the location that processes the test (the center logged in at).
+  const where = { clientId, ...sampleLocationWhere(req, 'processing'), ...(workLocationId(req) ? { [Op.and]: [processedAt(workLocationId(req))] } : {}) };
   const include = [{ model: BillItem, attributes: ['id', 'status'], include: [{ model: TestMaster, attributes: ['testName'] }, { model: Bill, attributes: ['billNo'], include: [{ model: Patient, attributes: ['name'] }] }] }];
   const or = [];
   if (barcodes.length) or.push({ barcode: barcodes });

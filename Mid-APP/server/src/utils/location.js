@@ -72,6 +72,20 @@ function sampleLocationWhere(req, stage = 'both') {
   };
 }
 
+/**
+ * The center this session works at: a tagged user's location, or the
+ * location an all-locations user logged in at (null = no location picked).
+ * Sample Send / Sample Receiving work for this center only.
+ */
+function workLocationId(req) {
+  return req.user?.locationFilter || req.user?.locationId || null;
+}
+
+/** Samples processed at location L (older ones without a processing location: where collected). */
+function processedAt(L) {
+  return { [Op.or]: [{ processingLocationId: L }, { processingLocationId: null, locationId: L }] };
+}
+
 /** testId -> the location that processes it, for tests billed at collectLocationId. */
 async function processingLocationsFor(clientId, testIds, collectLocationId, transaction) {
   const rows = testIds.length
@@ -131,6 +145,7 @@ async function backfillMainLocation(clientId, mainId) {
 }
 
 module.exports = {
+  workLocationId, processedAt,
   allowedLocationIds,
   activeLocations, resolveLoginLocation, locationWhere, sampleLocationWhere, processingLocationsFor, barcodeReceiveRequired, sessionLocationId, applyLocationPrices, backfillMainLocation, locationInfo,
 };

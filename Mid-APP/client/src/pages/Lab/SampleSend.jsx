@@ -1,34 +1,68 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../api/client';
+import { code128Svg } from '../../utils/code128';
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 const who = (by) => String(by || '').replace(/\s*\([^)]*\)\s*$/, '');
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** Prints a bunch's send slip (Send No, from -> to, its samples) for the courier bag. */
-async function printSlip(id) {
-  const win = window.open('', '_blank', 'width=900,height=700');
+const dateTime = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
+
+/** Opens the print window now (inside the click, so the browser allows it). */
+function openSlipWindow() {
+  const win = window.open('', '_blank', 'width=960,height=760');
+  if (win) win.document.write('<p style="font-family:sans-serif">Preparing the send report…</p>');
+  return win;
+}
+
+/**
+ * The Sample Send report: one page per bunch (= per processing center). Header:
+ * the Send No as a barcode with the processing center, sending location and
+ * date; below it every sample of the bunch.
+ */
+async function printSlips(ids, win = openSlipWindow()) {
   if (!win) return;
-  win.document.write('<p style="font-family:sans-serif">Loading…</p>');
   try {
-    const { data: b } = await api.get(`/lab/send/batches/${id}`);
-    const rows = b.samples.map((s, i) => `<tr><td>${i + 1}</td><td><b>${esc(s.barcode)}</b></td><td>${esc(s.billNo)}</td><td>${esc(s.patient)}<br><small>${esc(s.umr)} ${esc(s.ageGender)}</small></td><td>${esc(s.testName)}</td><td>${esc(s.sampleType || '')}</td><td></td></tr>`).join('');
-    win.document.open();
-    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(b.sendNo)}</title>
-<style>body{font-family:Arial,sans-serif;margin:24px;color:#111}h2{margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:14px;font-size:13px}th,td{border:1px solid #999;padding:6px 8px;text-align:left;vertical-align:top}th{background:#f1f5f9}.meta{display:flex;gap:28px;flex-wrap:wrap;font-size:14px}.sign{display:flex;justify-content:space-between;margin-top:48px;font-size:13px}</style>
-</head><body>
-<h2>Sample Send - ${esc(b.sendNo)}</h2>
-<div class="meta"><span><b>From:</b> ${esc(b.from || '-')}</span><span><b>To:</b> ${esc(b.to || '-')}</span><span><b>Samples:</b> ${b.samples.length}</span><span><b>Sent:</b> ${esc(when(b.sentAt))} by ${esc(who(b.sentBy))}</span></div>
-${b.remarks ? `<p><b>Remarks:</b> ${esc(b.remarks)}</p>` : ''}
-<table><thead><tr><th>#</th><th>Barcode</th><th>Order No</th><th>Patient</th><th>Test</th><th>Sample</th><th>Received ✓</th></tr></thead><tbody>${rows}</tbody></table>
+    const batches = await Promise.all(ids.map((id) => api.get(`/lab/send/batches/${id}`).then((r) => r.data)));
+    const pages = batches.map((b) => {
+      const rows = b.samples.map((s, i) => `<tr><td class="c">${i + 1}</td><td>${esc(s.billNo)}</td><td><b>${esc(s.barcode)}</b></td><td>${esc(s.patient)}<div class="sub">${esc(s.umr)} ${esc(s.ageGender)}</div></td><td>${esc(s.testName)}</td><td>${esc(dateTime(s.billDate))}</td></tr>`).join('');
+      return `<section class="page">
+<div class="head">
+  <div class="code">${code128Svg(b.sendNo, { height: 56, module: 2 })}<div class="no">${esc(b.sendNo)}</div></div>
+  <table class="meta">
+    <tr><th>Send No</th><td><b>${esc(b.sendNo)}</b></td></tr>
+    <tr><th>Processing center</th><td><b>${esc(b.to || '-')}</b></td></tr>
+    <tr><th>Sending location</th><td>${esc(b.from || '-')}</td></tr>
+    <tr><th>Sent on</th><td>${esc(dateTime(b.sentAt))} by ${esc(who(b.sentBy))}</td></tr>
+    <tr><th>Samples</th><td>${b.samples.length}${b.remarks ? ` &nbsp;·&nbsp; ${esc(b.remarks)}` : ''}</td></tr>
+  </table>
+</div>
+<h3>Sample Send - ${esc(b.from || '')} → ${esc(b.to || '')}</h3>
+<table class="list"><thead><tr><th class="c">Sl No</th><th>Order No</th><th>Barcode</th><th>Patient Name</th><th>Test Name</th><th>Order Date &amp; Time</th></tr></thead><tbody>${rows}</tbody></table>
 <div class="sign"><span>Sent by: ____________________</span><span>Carried by: ____________________</span><span>Received by: ____________________</span></div>
-<script>window.onload=function(){window.print()}</script></body></html>`);
+</section>`;
+    }).join('');
+    win.document.open();
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Sample Send ${esc(batches.map((b) => b.sendNo).join(', '))}</title>
+<style>
+body{font-family:Arial,sans-serif;margin:0;color:#111}
+.page{padding:22px 26px;page-break-after:always}.page:last-child{page-break-after:auto}
+.head{display:flex;gap:26px;align-items:flex-start;border:1.5px solid #111;border-radius:6px;padding:12px 14px}
+.code{text-align:center}.code .no{font-weight:700;letter-spacing:2px;font-size:15px;margin-top:2px}
+.meta{border-collapse:collapse;font-size:13px}.meta th{text-align:left;color:#444;font-weight:600;padding:2px 14px 2px 0;white-space:nowrap}.meta td{padding:2px 0}
+h3{margin:16px 0 8px;font-size:15px}
+.list{border-collapse:collapse;width:100%;font-size:12.5px}.list th,.list td{border:1px solid #888;padding:5px 7px;text-align:left;vertical-align:top}.list th{background:#eef2f6}
+.c{text-align:center;width:44px}.sub{color:#555;font-size:11px}
+.sign{display:flex;justify-content:space-between;margin-top:46px;font-size:12.5px}
+@media print{.page{padding:10mm 8mm}}
+</style></head><body>${pages}<script>window.onload=function(){setTimeout(function(){window.print()},200)}</script></body></html>`);
     win.document.close();
   } catch (err) {
-    win.document.body.innerHTML = `<p style="font-family:sans-serif">${esc(err.response?.data?.message || 'Could not load the send')}</p>`;
+    win.document.body.innerHTML = `<p style="font-family:sans-serif">${esc(err.response?.data?.message || 'Could not load the send report')}</p>`;
   }
 }
+const printSlip = (id) => printSlips([id]);
 
 /**
  * Sample Send (collection center): collected samples whose tests are processed
@@ -75,12 +109,15 @@ export default function SampleSend() {
 
   async function send() {
     setBusy(true); setMsg(null);
+    const win = openSlipWindow(); // the send report opens as soon as the samples are sent
     try {
       const { data } = await api.post('/lab/send', { sampleIds: [...selected], remarks });
       setMsg({ ok: true, text: data.message, batches: data.batches });
+      printSlips(data.batches.map((b) => b.id), win);
       setSelected(new Set()); setRemarks('');
       await Promise.all([loadPending(), loadBatches()]);
     } catch (err) {
+      if (win) win.close();
       setMsg({ ok: false, text: err.response?.data?.message || 'Could not send' });
     } finally { setBusy(false); }
   }
@@ -102,9 +139,11 @@ export default function SampleSend() {
         {msg && (
           <div className={msg.ok ? 'ss-ok' : 'error'} style={{ marginBottom: 10 }}>
             {msg.text}
-            {msg.batches?.map((b) => (
-              <button key={b.id} type="button" className="secondary ss-slip" onClick={() => printSlip(b.id)}>Print {b.sendNo} slip</button>
-            ))}
+            {msg.batches?.length > 0 && (
+              <button type="button" className="secondary ss-slip" onClick={() => printSlips(msg.batches.map((b) => b.id))}>
+                Print send report{msg.batches.length > 1 ? ` (${msg.batches.length} copies, one per center)` : ''}
+              </button>
+            )}
           </div>
         )}
         <div className="masters-row" style={{ marginBottom: 8 }}>

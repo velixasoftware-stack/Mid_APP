@@ -4,6 +4,7 @@ const {
 } = require('../models');
 const { needsSend } = require('../utils/workflow');
 const { getCurrentActor } = require('../utils/auditContext');
+const { workLocationId } = require('../utils/location');
 
 /**
  * Sample Send: samples billed/collected at one location but processed at
@@ -19,7 +20,7 @@ const sampleInclude = [{
   attributes: ['id', 'status'],
   include: [
     { model: TestMaster, attributes: ['id', 'testName', 'category', 'sampleType'] },
-    { model: Bill, attributes: ['id', 'billNo'], include: [{ model: Patient, attributes: ['id', 'name', 'umr', 'age', 'ageUnit', 'gender'] }] },
+    { model: Bill, attributes: ['id', 'billNo', 'createdAt'], include: [{ model: Patient, attributes: ['id', 'name', 'umr', 'age', 'ageUnit', 'gender'] }] },
   ],
 }];
 
@@ -39,6 +40,7 @@ function sampleRow(s, names) {
     department: s.BillItem?.TestMaster?.category || null,
     billId: bill?.id,
     billNo: bill?.billNo,
+    billDate: bill?.createdAt || null,
     patient: bill?.Patient?.name,
     umr: bill?.Patient?.umr,
     ageGender: [bill?.Patient?.age != null ? `${bill.Patient.age} ${String(bill.Patient.ageUnit || 'Years').charAt(0)}` : null, bill?.Patient?.gender?.charAt(0)].filter(Boolean).join(' / '),
@@ -58,7 +60,7 @@ function sampleRow(s, names) {
 // GET /api/lab/send/pending - collected here, processed elsewhere, not sent yet.
 async function pendingSend(req, res) {
   const { clientId } = req.user;
-  const L = req.user.locationFilter;
+  const L = workLocationId(req);
   const samples = await Sample.findAll({
     where: {
       clientId,
@@ -87,7 +89,7 @@ async function nextSendNo(clientId, transaction) {
 // samples for two different centers go as two bunches.
 async function sendSamples(req, res) {
   const { clientId } = req.user;
-  const L = req.user.locationFilter;
+  const L = workLocationId(req);
   const ids = [...new Set((req.body.sampleIds || []).map(Number).filter(Boolean))];
   if (ids.length === 0) return res.status(400).json({ message: 'Select the samples to send' });
   const remarks = String(req.body.remarks || '').trim().slice(0, 255) || null;
@@ -164,7 +166,7 @@ async function receivedCounts(batchIds) {
 // Bunches sent from, or coming to, this location.
 async function listBatches(req, res) {
   const { clientId } = req.user;
-  const L = req.user.locationFilter;
+  const L = workLocationId(req);
   const where = { clientId };
   const q = String(req.query.q || '').trim();
   if (q) where.sendNo = { [Op.iLike]: `%${q}%` };
@@ -196,7 +198,7 @@ async function getBatch(req, res) {
   const { clientId } = req.user;
   const b = await SampleBatch.findOne({ where: { id: req.params.id, clientId } });
   if (!b) return res.status(404).json({ message: 'Send not found' });
-  const L = req.user.locationFilter;
+  const L = workLocationId(req);
   if (L && b.fromLocationId !== L && b.toLocationId !== L) return res.status(404).json({ message: 'Send not found' });
   const samples = await Sample.findAll({ where: { sampleBatchId: b.id, clientId }, include: sampleInclude, order: [['id', 'ASC']] });
   const names = await locationNames(clientId);

@@ -2400,3 +2400,23 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .ss-received { background: #dcfce7; color: #166534; }
 .ss-detail > td { background: #f8fafc; }
 .ss-detail table { width: 100%; font-size: 13px; }
+/* Sample Receiving: compact scan bar, list grouped by send bunch */
+.sr-top { padding-top: 14px; padding-bottom: 14px; }
+.sr-head { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
+.sr-here { color: #0d9488; font-weight: 600; }
+.sr-scan { display: flex; gap: 6px; flex: 0 1 380px; }
+.sr-scan input { flex: 1; min-width: 0; padding: 7px 10px; font-size: 14px; }
+.sr-scan button { padding: 7px 14px; }
+.sr-log { margin-top: 10px; }
+.sr-log-list { max-height: 132px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; margin-top: 4px; }
+.sr-log-list > div { display: flex; gap: 10px; padding: 4px 10px; border-bottom: 1px solid #f1f5f9; font-size: 12.5px; }
+.sr-log-list > div span { flex: 1; }
+.sr-log-list > div em { font-style: normal; font-weight: 600; }
+.sr-log-list .ok { background: #f0fdfa; } .sr-log-list .ok em { color: #115e59; }
+.sr-log-list .already { background: #f8fafc; } .sr-log-list .already em { color: #64748b; }
+.sr-log-list .bad { background: #fdf4ff; } .sr-log-list .bad em { color: #a21caf; }
+.sr-table tr.sr-group td { background: #ecfeff; border-top: 2px solid #a5f3fc; }
+.sr-table tr.sr-group.local td { background: #f8fafc; border-top: 2px solid #e2e8f0; }
+.sr-table tr.sr-group input { width: 16px; height: 16px; }
+.sr-group-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.sr-all { margin-left: auto; padding: 4px 12px; font-size: 12.5px; }
