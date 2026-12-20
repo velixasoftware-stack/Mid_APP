@@ -41,6 +41,8 @@ export const SCREEN_CATALOG = [
   { key: 'order-due-collection', label: 'Edit Order: Due Collection', group: 'Front Office', nav: false },
   { key: 'order-refund', label: 'Edit Order: Cancel Test / Refund', group: 'Front Office', nav: false },
   { key: 'order-post-discount', label: 'Edit Order: Post-billing Discount', group: 'Front Office', nav: false },
+  // Without it, Dashboard money and money reports show only the user's own bills.
+  { key: 'finance-all', label: 'Finance: All Users (everyone\'s bills and collections)', group: 'Manager', nav: false },
 ];
 
 // Extra menu items that ride on a screen above (same key) or are ADMIN only.
@@ -170,7 +172,7 @@ const SearchGlyph = () => (
 export const DEFAULT_ROLE_SCREENS = {
   FRONT_OFFICE: ['billing', 'orders', 'pending-tests', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection'],
   LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
-  MANAGER: ['order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount', 'wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
+  MANAGER: ['finance-all', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount', 'wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
   MASTER_MANAGER: ['masters', 'payors'],
   MARKETING: [], // a lab's sales person (Sales Person on Ref Doctors / Payors)
 };

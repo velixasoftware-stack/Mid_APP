@@ -50,7 +50,9 @@ const ALL_SCREEN_KEYS = ['masters', 'payors', 'tickets', 'billing', 'orders', 'l
   // Test-group workflow step screens (see utils/workflow.js).
   'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval',
   // Orders > Edit: each action its own permission (ticked per role in Roles & Screens).
-  'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount'];
+  'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount',
+  // See every user's collections on the Dashboard and in money reports (else only one's own bills).
+  'finance-all'];
 const CONFIGURABLE_ROLES = [ROLES.FRONT_OFFICE, ROLES.LAB_USER, ROLES.MANAGER, ROLES.MASTER_MANAGER, ROLES.MARKETING];
 
 // Built-in fallback used the moment a role has no RoleScreenDefault row yet
@@ -59,7 +61,7 @@ const CONFIGURABLE_ROLES = [ROLES.FRONT_OFFICE, ROLES.LAB_USER, ROLES.MANAGER, R
 const BUILTIN_ROLE_SCREEN_DEFAULTS = {
   FRONT_OFFICE: ['billing', 'orders', 'pending-tests', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection'],
   LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
-  MANAGER: ['order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount', 'wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission', 'order-settings'],
+  MANAGER: ['finance-all', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount', 'wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission', 'order-settings'],
   MASTER_MANAGER: ['masters', 'payors'],
   MARKETING: [], // Dashboard only until the lab Admin gives it screens
 };

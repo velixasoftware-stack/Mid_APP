@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const { Bill, BillItem, Sample, Report, Refund, BillDiscount } = require('../models');
 const { locationWhere } = require('../utils/location');
+const { financeOwnOnly } = require('../utils/financeScope');
 const { screensForUser } = require('./roleScreen.controller');
 
 // Labs are in India and the server runs in UTC: "today" is the IST day.
@@ -46,12 +47,15 @@ async function home(req, res) {
   // Lab figures (tests, pending results, released reports, test status) only for roles with a lab screen.
   const LAB_SCREENS = ['lab', 'pending-tests', 'barcode-receive', 'reports', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'];
   const seesLab = access.isAdmin || access.screens.some((k) => LAB_SCREENS.includes(k));
+  // Money: everyone's bills for ADMIN / "Finance: All Users", else only the user's own.
+  const ownOnly = await financeOwnOnly(req);
+  const mine = ownOnly ? { createdByUserId: req.user.id } : {};
   // Patient count: front office or lab.
   const seesPatients = seesMoney || seesLab || access.screens.includes('orders');
 
   const [bills, samplesToday, samplesYesterday, pendingNow, releasedToday, releasedYesterday, todayBills] = await Promise.all([
     Bill.findAll({
-      where: { clientId, ...loc, createdAt: { [Op.gte]: weekStart } },
+      where: { clientId, ...loc, ...mine, createdAt: { [Op.gte]: weekStart } },
       attributes: ['id', 'patientId', 'paidAmount', 'createdAt'],
       include: [{ model: BillItem, attributes: ['id', 'status'] }],
     }),
@@ -61,7 +65,7 @@ async function home(req, res) {
     Report.count({ where: { status: 'RELEASED', releasedAt: { [Op.gte]: today } }, include: [{ model: Sample, attributes: [], where: { clientId, ...loc } }] }),
     Report.count({ where: { status: 'RELEASED', releasedAt: { [Op.gte]: yesterday, [Op.lt]: today } }, include: [{ model: Sample, attributes: [], where: { clientId, ...loc } }] }),
     seesMoney
-      ? Bill.findAll({ where: { clientId, ...loc, createdAt: { [Op.gte]: today } }, include: [Refund, BillDiscount, { model: BillItem, attributes: ['status'] }] })
+      ? Bill.findAll({ where: { clientId, ...loc, ...mine, createdAt: { [Op.gte]: today } }, include: [Refund, BillDiscount, { model: BillItem, attributes: ['status'] }] })
       : [],
   ]);
 
@@ -104,6 +108,7 @@ async function home(req, res) {
     outstanding: sum((b) => Number(b.dueAmount) || 0),
   } : null;
   return res.json({
+    financeScope: ownOnly ? 'own' : 'all', // the money figures are this user's own bills, or everyone's
     revenue,
     patientsToday: seesPatients ? { value: t.patients.size, change: change(t.patients.size, y.patients.size) } : null,
     testsToday: seesLab ? { value: testsToday, change: change(testsToday, samplesYesterday) } : null,

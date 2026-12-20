@@ -5,6 +5,7 @@ const {
   ReferralDoctor, Package,
 } = require('../models');
 const { locationWhere } = require('../utils/location');
+const { ownBillsWhere } = require('../utils/financeScope');
 
 /** Sum of everything refunded on a bill - already cancelled & paid back, so it must
  * never be counted as still "outstanding"/due from the patient. */
@@ -81,6 +82,11 @@ function rangeFor(req, from, to) {
   return { ...dateRangeWhere(from, to), ...reportLocationWhere(req) };
 }
 
+/** For bills (money): rangeFor, limited to the user's own bills unless they may see all (utils/financeScope). */
+function billRangeFor(req, from, to) {
+  return { ...rangeFor(req, from, to), ...ownBillsWhere(req) };
+}
+
 /**
  * Bill totals per location for the period - one row per location (zeros
  * included), in the client's location order (Main first).
@@ -118,7 +124,7 @@ async function buildLocationWise(req, range) {
 // GET /api/reports/location-wise?from=&to=&locationId=
 async function locationWise(req, res) {
   const { from, to } = req.query;
-  return res.json(await buildLocationWise(req, rangeFor(req, from, to)));
+  return res.json(await buildLocationWise(req, billRangeFor(req, from, to)));
 }
 
 // GET /api/reports/transactions?from=&to=&groupBy=day|month
@@ -126,7 +132,7 @@ async function transactions(req, res) {
   const { clientId } = req.user;
   const { from, to, groupBy = 'day' } = req.query;
 
-  const bills = await Bill.findAll({ where: { clientId, ...rangeFor(req, from, to) }, order: [['createdAt', 'ASC']] });
+  const bills = await Bill.findAll({ where: { clientId, ...billRangeFor(req, from, to) }, order: [['createdAt', 'ASC']] });
   const grouped = {};
   for (const bill of bills) {
     const key = dateKey(bill.createdAt, groupBy);
@@ -142,7 +148,7 @@ async function transactions(req, res) {
 async function collectionSummary(req, res) {
   const { clientId } = req.user;
   const { from, to } = req.query;
-  const bills = await Bill.findAll({ where: { clientId, ...rangeFor(req, from, to) }, include: [Refund, BillDiscount] });
+  const bills = await Bill.findAll({ where: { clientId, ...billRangeFor(req, from, to) }, include: [Refund, BillDiscount] });
   const totalBilled = bills.reduce((s, b) => s + Number(b.totalAmount), 0);
   const totalDiscount = bills.reduce((s, b) => s + Number(b.discount), 0);
   const totalTax = bills.reduce((s, b) => s + Number(b.taxAmount), 0);
@@ -169,7 +175,7 @@ async function outstanding(req, res) {
   const { clientId } = req.user;
   const { from, to } = req.query;
   const bills = await Bill.findAll({
-    where: { clientId, ...rangeFor(req, from, to) },
+    where: { clientId, ...billRangeFor(req, from, to) },
     include: [Patient, Refund, BillDiscount],
     order: [['createdAt', 'DESC']],
   });
@@ -260,7 +266,7 @@ async function testWiseRevenue(req, res) {
   const items = await BillItem.findAll({
     include: [
       { model: TestMaster },
-      { model: Bill, where: { clientId, ...rangeFor(req, from, to) }, attributes: [] },
+      { model: Bill, where: { clientId, ...billRangeFor(req, from, to) }, attributes: [] },
     ],
   });
 
@@ -367,7 +373,7 @@ async function buildPaymentBreakdown(clientId, range) {
 async function paymentBreakdown(req, res) {
   const { clientId } = req.user;
   const { from, to } = req.query;
-  return res.json(await buildPaymentBreakdown(clientId, rangeFor(req, from, to)));
+  return res.json(await buildPaymentBreakdown(clientId, billRangeFor(req, from, to)));
 }
 
 // GET /api/reports/report-status?from=&to=
@@ -388,10 +394,11 @@ async function exportReport(req, res) {
   const { clientId } = req.user;
   const { from, to, groupBy = 'day' } = req.query;
   const range = rangeFor(req, from, to);
+  const billRange = billRangeFor(req, from, to); // money: own bills unless allowed all
 
   const [bills, testItems, samplesWithReport] = await Promise.all([
-    Bill.findAll({ where: { clientId, ...range }, include: [Patient, Refund, BillDiscount], order: [['createdAt', 'ASC']] }),
-    BillItem.findAll({ include: [TestMaster, { model: Bill, where: { clientId, ...range }, attributes: [] }] }),
+    Bill.findAll({ where: { clientId, ...billRange }, include: [Patient, Refund, BillDiscount], order: [['createdAt', 'ASC']] }),
+    BillItem.findAll({ include: [TestMaster, { model: Bill, where: { clientId, ...billRange }, attributes: [] }] }),
     Sample.findAll({ where: { clientId, ...range }, include: [Report] }),
   ]);
 
@@ -463,8 +470,8 @@ async function exportReport(req, res) {
     'Collected At': s.collectedAt,
   })));
 
-  const { byMode, byUser } = await buildPaymentBreakdown(clientId, range);
-  const locationRows = (await buildLocationWise(req, range)).map((r) => ({
+  const { byMode, byUser } = await buildPaymentBreakdown(clientId, billRange);
+  const locationRows = (await buildLocationWise(req, billRange)).map((r) => ({
     Location: r.location + (r.isMain ? ' (Main)' : ''), Bills: r.bills, Gross: r.gross, Discount: r.discount, GST: r.tax,
     Net: r.net, Collected: r.collected, Refunded: r.refunded, Outstanding: r.outstanding,
   }));
@@ -504,7 +511,7 @@ async function buildDoctorWise(req) {
   const { clientId } = req.user;
   const { from, to } = req.query;
   const bills = await Bill.findAll({
-    where: { clientId, ...rangeFor(req, from, to) },
+    where: { clientId, ...billRangeFor(req, from, to) },
     include: [
       { model: ReferralDoctor, attributes: ['id', 'name'] },
       { model: Patient, attributes: ['id', 'name', 'umr'] },

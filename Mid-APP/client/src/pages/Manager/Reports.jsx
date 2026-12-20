@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import api from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import { downloadFile } from '../../utils/download';
 import { Icon } from '../../components/Icons';
 import { formatDateDMY } from '../../utils/format';
@@ -188,6 +189,9 @@ function defaultRange() {
 }
 
 export default function Reports() {
+  // Money figures cover only this user's own bills unless they may see everyone's (Finance: All Users).
+  const { auth } = useAuth();
+  const ownOnly = !auth?.user?.isAdmin && !(auth?.user?.screens || []).includes('finance-all');
   const [fromDate, setFromDate] = useState(() => defaultRange().from);
   const [toDate, setToDate] = useState(() => defaultRange().to);
   const [breakdown, setBreakdown] = useState({ byMode: [], byUser: [] });
@@ -260,7 +264,7 @@ export default function Reports() {
         <div className="dash-bar-title">
           <span className="dash-bar-icon"><Icon name="reports" size={16} /></span>
           <div>
-            <strong>Reports Dashboard</strong>
+            <strong>Reports Dashboard{ownOnly && <span className="vh-own"> · your bills only</span>}</strong>
             <span>
               {fromDate || toDate ? `${fromDate || '…'} → ${toDate || 'today'}` : 'All dates'}
               {multiLocation && ` · ${locations.find((l) => String(l.id) === locationId)?.name || 'All locations'}`}

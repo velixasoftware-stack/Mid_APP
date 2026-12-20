@@ -3,8 +3,9 @@ const { authenticate } = require('../middleware/auth.middleware');
 const { requireScreen, requireClientAdmin } = require('../middleware/role.middleware');
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
 const reportCtrl = require('../controllers/report.controller');
+const { setFinanceScope } = require('../utils/financeScope');
 
-router.use(authenticate, requireActiveSubscription, requireScreen('reports'));
+router.use(authenticate, requireActiveSubscription, requireScreen('reports'), setFinanceScope);
 
 router.get('/transactions', reportCtrl.transactions);
 router.get('/collection-summary', reportCtrl.collectionSummary);

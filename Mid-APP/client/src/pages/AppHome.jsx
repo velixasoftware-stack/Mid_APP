@@ -135,7 +135,7 @@ function niceMax(v) {
 const shortMoney = (v) => (v >= 1000000 ? `${+(v / 100000).toFixed(1)}L` : v >= 1000 ? `${+(v / 1000).toFixed(1)}K` : String(Math.round(v)));
 
 /** Today's money at a glance, in the welcome card (users who can see money only). */
-function RevenueStrip({ r }) {
+function RevenueStrip({ r, own }) {
   const cells = [
     { label: 'Gross', value: money(r.gross), sub: `${count(r.bills)} bill${r.bills === 1 ? '' : 's'}`, tone: 'blue' },
     { label: 'Collection', value: money(r.collected), sub: r.outstanding > 0 ? `Due ${money(r.outstanding)}` : 'Nothing due', tone: 'green' },
@@ -146,7 +146,7 @@ function RevenueStrip({ r }) {
   ];
   return (
     <div className="vh-revenue">
-      <div className="vh-revenue-title">Today&apos;s Revenue</div>
+      <div className="vh-revenue-title">Today&apos;s Revenue{own && <span className="vh-own"> · your bills only</span>}</div>
       <div className="vh-revenue-grid">
         {cells.map((c) => (
           <div key={c.label} className={`vh-rev vh-rev-${c.tone}`}>
@@ -353,7 +353,7 @@ export default function AppHome() {
         </div>
         <WelcomeArt stats={stats || {}} />
       </div>
-      {s.revenue && <RevenueStrip r={s.revenue} />}
+      {s.revenue && <RevenueStrip r={s.revenue} own={s.financeScope === 'own'} />}
       </section>
 
       {stats === false && <p className="error-text">Could not load today&apos;s figures.</p>}
