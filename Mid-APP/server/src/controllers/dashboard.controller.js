@@ -50,8 +50,12 @@ async function home(req, res) {
   // Money: everyone's bills for ADMIN / "Finance: All Users", else only the user's own.
   const ownOnly = await financeOwnOnly(req);
   const mine = ownOnly ? { createdByUserId: req.user.id } : {};
-  // Patient count: front office or lab.
-  const seesPatients = seesMoney || seesLab || access.screens.includes('orders');
+  // Patients Today is not finance: shown to everyone, counting every patient (not only the user's own bills).
+  const patientCounts = async (from, to) => (await Bill.findAll({
+    where: { clientId, ...loc, createdAt: { [Op.gte]: from, ...(to ? { [Op.lt]: to } : {}) } },
+    attributes: ['patientId'],
+  })).reduce((set, b) => set.add(b.patientId), new Set()).size;
+  const [patientsNow, patientsYday] = await Promise.all([patientCounts(today), patientCounts(yesterday, today)]);
 
   const [bills, samplesToday, samplesYesterday, pendingNow, releasedToday, releasedYesterday, todayBills] = await Promise.all([
     Bill.findAll({
@@ -110,7 +114,7 @@ async function home(req, res) {
   return res.json({
     financeScope: ownOnly ? 'own' : 'all', // the money figures are this user's own bills, or everyone's
     revenue,
-    patientsToday: seesPatients ? { value: t.patients.size, change: change(t.patients.size, y.patients.size) } : null,
+    patientsToday: { value: patientsNow, change: change(patientsNow, patientsYday) },
     testsToday: seesLab ? { value: testsToday, change: change(testsToday, samplesYesterday) } : null,
     collectionsToday: seesMoney ? { value: round(t.collected), change: change(t.collected, y.collected) } : null,
     pendingResults: seesLab ? { value: pendingNow } : null,
