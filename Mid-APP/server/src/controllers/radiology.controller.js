@@ -1,0 +1,415 @@
+const { Op } = require('sequelize');
+const {
+  RadiologyModality, RadiologyOrder, Bill, BillItem, Sample, Report, Patient, TestMaster, Client, ClientLocation, ReferralDoctor,
+} = require('../models');
+const {
+  DEFAULTS, istToday, modalityOf, modalitySetup, slotsFor, toMin,
+} = require('../utils/radiology');
+const { workLocationId } = require('../utils/location');
+const { getCurrentActor } = require('../utils/auditContext');
+const { sendEmail, sendWhatsApp } = require('../utils/notify');
+
+/**
+ * Radiology module. A radiology test (Test Master "Is Radiology") is booked
+ * into a slot at billing and gets the day's token; it then goes through:
+ *   Patient Preparation -> Image Acquisition -> Reporting & Verification
+ *   -> Authentication & Delivery,
+ * with a Token Queue (call next / skip / recall) and a TV Display.
+ */
+
+const STAGES = {
+  PREP: ['SCHEDULED'],
+  ACQUISITION: ['SCHEDULED', 'PREPARED'],
+  REPORTING: ['ACQUIRED'],
+  APPROVAL: ['VERIFIED'],
+  DONE: ['APPROVED'],
+};
+
+function screenAccess(req) {
+  const a = req.user.screenAccess || { isAdmin: false, screens: [] };
+  return (key) => a.isAdmin || a.screens.includes(key);
+}
+
+// ---------------- Setup (modalities: slots, room, preparation checklist) ----------------
+
+// GET /api/radiology/modalities - every modality in use (radiology tests' groups) with its setup.
+async function listModalities(req, res) {
+  const { clientId } = req.user;
+  const tests = await TestMaster.findAll({ where: { clientId, isRadiology: true }, attributes: ['id', 'testName', 'category', 'active'] });
+  const saved = await RadiologyModality.findAll({ where: { clientId }, order: [['name', 'ASC']] });
+  const byName = new Map(saved.map((m) => [m.name.toLowerCase(), m.toJSON()]));
+  const names = new Map();
+  tests.forEach((t) => { const n = modalityOf(t); if (!names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); });
+  saved.forEach((m) => { if (!names.has(m.name.toLowerCase())) names.set(m.name.toLowerCase(), m.name); });
+  const out = [...names.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, name]) => {
+    const row = byName.get(key);
+    return {
+      ...(row || { ...DEFAULTS, name, active: true }),
+      saved: !!row,
+      tests: tests.filter((t) => modalityOf(t).toLowerCase() === key).map((t) => t.testName),
+    };
+  });
+  return res.json(out);
+}
+
+function setupFields(body) {
+  const hhmm = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
+  if (!hhmm(body.startTime) || !hhmm(body.endTime)) return { error: 'Enter the start and end time as HH:MM' };
+  if (toMin(body.endTime) <= toMin(body.startTime)) return { error: 'End time must be after the start time' };
+  const slotMinutes = Number(body.slotMinutes);
+  const perSlot = Number(body.perSlot);
+  if (!Number.isInteger(slotMinutes) || slotMinutes < 5 || slotMinutes > 240) return { error: 'Slot length must be 5 to 240 minutes' };
+  if (!Number.isInteger(perSlot) || perSlot < 1 || perSlot > 50) return { error: 'Patients per slot must be 1 to 50' };
+  const prepItems = (Array.isArray(body.prepItems) ? body.prepItems : String(body.prepItems || '').split('\n'))
+    .map((x) => String(x || '').trim()).filter(Boolean).slice(0, 30).map((x) => x.slice(0, 120));
+  return {
+    fields: {
+      room: String(body.room || '').trim().slice(0, 60) || null,
+      startTime: body.startTime,
+      endTime: body.endTime,
+      slotMinutes,
+      perSlot,
+      prepItems,
+      active: body.active !== false,
+    },
+  };
+}
+
+// PUT /api/radiology/modalities  { name, room, startTime, endTime, slotMinutes, perSlot, prepItems, active }
+async function saveModality(req, res) {
+  const { clientId } = req.user;
+  const name = String(req.body.name || '').trim().slice(0, 80);
+  if (!name) return res.status(400).json({ message: 'Modality name is required' });
+  const { error, fields } = setupFields(req.body);
+  if (error) return res.status(400).json({ message: error });
+  const row = await RadiologyModality.findOne({ where: { clientId, name: { [Op.iLike]: name } } });
+  if (row) await row.update(fields);
+  else await RadiologyModality.create({ clientId, name, ...fields });
+  return res.json({ message: `${name} saved` });
+}
+
+// GET /api/radiology/slots?modality=CT&date=YYYY-MM-DD  (also ?testId= to take the modality from the test)
+async function getSlots(req, res) {
+  const { clientId } = req.user;
+  let modality = String(req.query.modality || '').trim();
+  if (!modality && req.query.testId) {
+    const t = await TestMaster.findByPk(Number(req.query.testId), { attributes: ['category'] });
+    modality = modalityOf(t);
+  }
+  if (!modality) return res.status(400).json({ message: 'modality is required' });
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : istToday();
+  const locationId = workLocationId(req);
+  const setup = await modalitySetup(clientId, modality);
+  return res.json({ modality, date, setup: { startTime: setup.startTime, endTime: setup.endTime, slotMinutes: setup.slotMinutes, perSlot: setup.perSlot }, slots: await slotsFor(clientId, locationId, modality, date) });
+}
+
+// ---------------- Worklists ----------------
+
+const orderInclude = [
+  { model: Bill, attributes: ['id', 'billNo', 'createdAt', 'remarks'], include: [{ model: ReferralDoctor, attributes: ['name'] }] },
+  { model: BillItem, attributes: ['id', 'status'] },
+  { model: Sample, attributes: ['id', 'status'] },
+  { model: Patient, attributes: ['id', 'umr', 'name', 'age', 'ageUnit', 'gender', 'mobile', 'email'] },
+  { model: TestMaster, attributes: ['id', 'testCode', 'testName', 'category'] },
+];
+
+function row(o, names) {
+  const p = o.Patient;
+  return {
+    id: o.id,
+    tokenNo: o.tokenNo,
+    slotDate: o.slotDate,
+    slotTime: o.slotTime,
+    modality: o.modality,
+    status: o.status,
+    queueStatus: o.queueStatus,
+    calledAt: o.calledAt,
+    billId: o.billId,
+    billNo: o.Bill?.billNo,
+    billDate: o.Bill?.createdAt,
+    refDoctor: o.Bill?.ReferralDoctor?.name || null,
+    clinicalNotes: o.Bill?.remarks || null,
+    patientId: p?.id,
+    patient: p?.name,
+    umr: p?.umr,
+    mobile: p?.mobile,
+    email: p?.email,
+    age: p?.age,
+    ageUnit: p?.ageUnit,
+    gender: p?.gender,
+    testId: o.testId,
+    testName: o.TestMaster?.testName,
+    testCode: o.TestMaster?.testCode,
+    location: names?.get(o.locationId) || null,
+    prep: o.prep,
+    acquisition: o.acquisition,
+    report: o.report,
+    verifiedAt: o.verifiedAt,
+    verifiedBy: o.verifiedBy,
+    approvedAt: o.approvedAt,
+    approvedBy: o.approvedBy,
+    delivery: o.delivery,
+  };
+}
+
+async function locationNames(clientId) {
+  const rows = await ClientLocation.findAll({ where: { clientId }, attributes: ['id', 'name'] });
+  return new Map(rows.map((l) => [l.id, l.name]));
+}
+
+const live = (o) => o.BillItem?.status !== 'CANCELLED' && o.Sample?.status !== 'CANCELLED' && o.status !== 'CANCELLED';
+
+// GET /api/radiology/orders?stage=PREP|ACQUISITION|REPORTING|APPROVAL|DONE|ALL&date=&modality=&q=
+// Dated by slot day; REPORTING and APPROVAL list every pending one (any day) unless a date is given.
+async function listOrders(req, res) {
+  const { clientId } = req.user;
+  const stage = String(req.query.stage || 'ALL').toUpperCase();
+  const where = { clientId };
+  const L = workLocationId(req);
+  if (L) where.locationId = L;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : null;
+  if (date) where.slotDate = date;
+  else if (['PREP', 'ACQUISITION', 'ALL', 'DONE'].includes(stage)) where.slotDate = istToday();
+  if (STAGES[stage]) where.status = STAGES[stage];
+  if (req.query.modality) where.modality = String(req.query.modality);
+  const orders = await RadiologyOrder.findAll({ where, include: orderInclude, order: [['slotDate', 'ASC'], ['slotTime', 'ASC'], ['tokenNo', 'ASC']] });
+  const names = await locationNames(clientId);
+  let rows = orders.filter(live).map((o) => row(o, names));
+  const q = String(req.query.q || '').trim().toLowerCase();
+  if (q) rows = rows.filter((r) => `${r.patient} ${r.umr} ${r.billNo} ${r.testName} ${r.tokenNo}`.toLowerCase().includes(q));
+  return res.json(rows);
+}
+
+async function findOrder(req, id) {
+  const where = { id: Number(id) || 0, clientId: req.user.clientId };
+  const L = workLocationId(req);
+  if (L) where.locationId = L;
+  const o = await RadiologyOrder.findOne({ where, include: orderInclude });
+  return o && live(o) ? o : null;
+}
+
+// GET /api/radiology/orders/:id - one exam with the patient's previous radiology reports.
+async function getOrder(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  const setup = await modalitySetup(req.user.clientId, o.modality);
+  const previous = await RadiologyOrder.findAll({
+    where: { clientId: req.user.clientId, patientId: o.patientId, status: 'APPROVED', id: { [Op.ne]: o.id } },
+    include: [{ model: TestMaster, attributes: ['testName'] }],
+    order: [['approvedAt', 'DESC']],
+    limit: 10,
+  });
+  return res.json({
+    ...row(o, await locationNames(req.user.clientId)),
+    prepItems: setup.prepItems || [],
+    previous: previous.map((p) => ({ id: p.id, date: p.approvedAt, testName: p.TestMaster?.testName, findings: p.report?.findings, impression: p.report?.impression })),
+  });
+}
+
+// ---------------- Steps ----------------
+
+const clip = (v, n) => String(v || '').trim().slice(0, n);
+const checksOf = (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).slice(0, 40).map(([k, x]) => [clip(k, 120), !!x])) : {});
+
+// POST /api/radiology/orders/:id/prepare  { checks: { item: bool }, notes }
+async function prepare(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  if (!['SCHEDULED', 'PREPARED'].includes(o.status)) return res.status(400).json({ message: 'This exam is past preparation' });
+  await o.update({ status: 'PREPARED', prep: { checks: checksOf(req.body.checks), notes: clip(req.body.notes, 1000), at: new Date(), by: getCurrentActor() } });
+  return res.json({ message: 'Preparation completed' });
+}
+
+// POST /api/radiology/orders/:id/acquire  { checks, notes }
+async function acquire(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  if (!['SCHEDULED', 'PREPARED', 'ACQUIRED'].includes(o.status)) return res.status(400).json({ message: 'This exam is already reported' });
+  const checks = checksOf(req.body.checks);
+  if (!checks['Patient verified'] || !checks['Scan completed']) return res.status(400).json({ message: 'Tick Patient verified and Scan completed first' });
+  const now = new Date();
+  const actor = getCurrentActor();
+  await o.update({ status: 'ACQUIRED', queueStatus: 'DONE', acquisition: { checks, notes: clip(req.body.notes, 1000), at: now, by: actor } });
+  // The test's progress on Orders: "collected" once the scan is done.
+  await Sample.update({ status: 'COLLECTED', collectedAt: now, collectedBy: actor }, { where: { id: o.sampleId, status: 'PENDING_COLLECTION' } });
+  return res.json({ message: 'Acquisition completed - sent to Reporting' });
+}
+
+// POST /api/radiology/orders/:id/report  { findings, impression, action: draft | verify | approve }
+// approve = Verify + Approve in one go, for a doctor who also has the Authentication screen.
+async function saveReport(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  const can = screenAccess(req);
+  const action = String(req.body.action || 'draft');
+  if (!['ACQUIRED', 'VERIFIED'].includes(o.status)) return res.status(400).json({ message: o.status === 'APPROVED' ? 'This report is already published' : 'Complete Image Acquisition first' });
+  if (o.status === 'VERIFIED' && !can('rad-approval')) return res.status(400).json({ message: 'This report is already verified' });
+  const findings = clip(req.body.findings, 20000);
+  const impression = clip(req.body.impression, 5000);
+  const now = new Date();
+  const actor = getCurrentActor();
+  const report = { findings, impression, savedAt: now, savedBy: actor };
+  if (action === 'draft') {
+    await o.update({ report });
+    return res.json({ message: 'Draft saved' });
+  }
+  if (!findings && !impression) return res.status(400).json({ message: 'Enter the findings or impression first' });
+  if (action === 'approve' && !can('rad-approval')) return res.status(403).json({ message: 'You do not have the Report Authentication screen' });
+  await o.update({ report, status: 'VERIFIED', verifiedAt: now, verifiedBy: actor });
+  await Sample.update({ status: 'VERIFIED', resultEnteredAt: now, resultEnteredBy: actor }, { where: { id: o.sampleId } });
+  if (action === 'approve') {
+    const result = await publish(req, o, req.body.delivery || {});
+    return res.json({ message: `Verified and approved${result.text ? ` - ${result.text}` : ''}`, delivery: result });
+  }
+  return res.json({ message: 'Verified - sent to Report Authentication' });
+}
+
+/** What a WhatsApp/email send came back with, in words. */
+function sentText(r) {
+  if (r?.sent) return 'Sent';
+  if (r?.mock) return 'Not set up for this lab (not sent)';
+  return r?.error || r?.reason || 'Not sent';
+}
+
+/** Approves (publishes) a verified exam and sends it the chosen ways. */
+async function publish(req, o, deliveryIn) {
+  const now = new Date();
+  const actor = getCurrentActor();
+  const want = { whatsapp: !!deliveryIn.whatsapp, email: !!deliveryIn.email, print: !!deliveryIn.print };
+  await o.update({ status: 'APPROVED', approvedAt: now, approvedBy: actor });
+  await Sample.update({ status: 'RELEASED' }, { where: { id: o.sampleId } });
+  await Report.update({ status: 'RELEASED', releasedAt: now, verifiedAt: o.verifiedAt || now }, { where: { sampleId: o.sampleId } });
+
+  const client = await Client.findByPk(req.user.clientId, { attributes: ['clientName', 'brandingName'] });
+  const lab = client?.brandingName || client?.clientName || 'the lab';
+  const p = o.Patient;
+  const test = o.TestMaster?.testName || 'Radiology';
+  const text = `${test}\n\nFINDINGS:\n${o.report?.findings || '-'}\n\nIMPRESSION:\n${o.report?.impression || '-'}`;
+  const results = {};
+  if (want.whatsapp) {
+    if (!p?.mobile) results.whatsapp = 'No mobile number on file';
+    else {
+      try {
+        const r = await sendWhatsApp({ to: p.mobile, message: `Hi ${p.name || ''}, your ${test} report from ${lab} is ready.\n\n${text}\n\nThank you!` });
+        results.whatsapp = sentText(r);
+      } catch (err) { results.whatsapp = err.message || 'Not sent'; }
+    }
+  }
+  if (want.email) {
+    if (!p?.email) results.email = 'No email on file';
+    else {
+      try {
+        const esc = (v) => String(v || '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+        const r = await sendEmail({
+          to: p.email,
+          subject: `Your ${test} report from ${lab} - Order ${o.Bill?.billNo || ''}`,
+          html: `<p>Hi ${esc(p.name)},</p><p>Your ${esc(test)} report from ${esc(lab)} is ready.</p><h4>Findings</h4><pre style="font-family:inherit;white-space:pre-wrap">${esc(o.report?.findings)}</pre><h4>Impression</h4><pre style="font-family:inherit;white-space:pre-wrap">${esc(o.report?.impression)}</pre><p>Thank you!</p>`,
+        });
+        results.email = sentText(r);
+      } catch (err) { results.email = err.message || 'Not sent'; }
+    }
+  }
+  await o.update({ delivery: { ...want, results, at: now, by: actor } });
+  const parts = Object.entries(results).map(([k, v]) => `${k === 'whatsapp' ? 'WhatsApp' : 'Email'}: ${v}`);
+  return { ...want, results, text: parts.join(', ') };
+}
+
+// POST /api/radiology/orders/:id/approve  { findings?, impression?, delivery: { whatsapp, email, print } }
+async function approve(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  if (o.status !== 'VERIFIED') return res.status(400).json({ message: o.status === 'APPROVED' ? 'Already published' : 'Verify the report first' });
+  // The authenticating doctor may correct the text before publishing.
+  if (req.body.findings !== undefined || req.body.impression !== undefined) {
+    await o.update({ report: { ...(o.report || {}), findings: clip(req.body.findings ?? o.report?.findings, 20000), impression: clip(req.body.impression ?? o.report?.impression, 5000), savedAt: new Date(), savedBy: getCurrentActor() } });
+  }
+  const result = await publish(req, o, req.body.delivery || {});
+  return res.json({ message: `Authenticated and published${result.text ? ` - ${result.text}` : ''}`, delivery: result });
+}
+
+// POST /api/radiology/orders/:id/send-back - Verified report back to the radiologist.
+async function sendBack(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  if (o.status !== 'VERIFIED') return res.status(400).json({ message: 'Only a verified report can be sent back' });
+  await o.update({ status: 'ACQUIRED', verifiedAt: null, verifiedBy: null });
+  await Sample.update({ status: 'COLLECTED' }, { where: { id: o.sampleId } });
+  return res.json({ message: 'Sent back to Reporting' });
+}
+
+// ---------------- Token queue & display ----------------
+
+// GET /api/radiology/queue?date= - today's tokens per modality (room).
+async function getQueue(req, res) {
+  const { clientId } = req.user;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? req.query.date : istToday();
+  const where = { clientId, slotDate: date };
+  const L = workLocationId(req);
+  if (L) where.locationId = L;
+  const orders = (await RadiologyOrder.findAll({ where, include: orderInclude, order: [['tokenNo', 'ASC'], ['slotTime', 'ASC']] })).filter(live);
+  const setups = await RadiologyModality.findAll({ where: { clientId } });
+  const roomOf = new Map(setups.map((m) => [m.name.toLowerCase(), m.room]));
+  const groups = new Map();
+  for (const o of orders) {
+    const key = o.modality || 'Radiology';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  }
+  const brief = (o) => ({ id: o.id, tokenNo: o.tokenNo, patient: o.Patient?.name, testName: o.TestMaster?.testName, slotTime: o.slotTime, status: o.status, queueStatus: o.queueStatus, calledAt: o.calledAt });
+  const out = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([modality, list]) => {
+    const called = list.filter((o) => o.queueStatus === 'CALLED').sort((a, b) => new Date(b.calledAt) - new Date(a.calledAt));
+    const waiting = list.filter((o) => o.queueStatus === 'WAITING' && ['SCHEDULED', 'PREPARED'].includes(o.status));
+    return {
+      modality,
+      room: roomOf.get(modality.toLowerCase()) || null,
+      serving: called[0] ? brief(called[0]) : null,
+      waiting: waiting.map(brief),
+      skipped: list.filter((o) => o.queueStatus === 'SKIPPED').map(brief),
+      done: list.filter((o) => o.queueStatus === 'DONE').length,
+      total: list.length,
+    };
+  });
+  return res.json({ date, modalities: out });
+}
+
+// POST /api/radiology/queue/call-next  { modality } - the serving token is done, the next waiting one is called.
+async function callNext(req, res) {
+  const { clientId } = req.user;
+  const modality = String(req.body.modality || '');
+  const where = { clientId, slotDate: istToday(), modality };
+  const L = workLocationId(req);
+  if (L) where.locationId = L;
+  const list = (await RadiologyOrder.findAll({ where, include: orderInclude, order: [['tokenNo', 'ASC'], ['slotTime', 'ASC'], ['id', 'ASC']] })).filter(live);
+  for (const o of list.filter((x) => x.queueStatus === 'CALLED')) await o.update({ queueStatus: 'DONE' }); // eslint-disable-line no-await-in-loop
+  const next = list.find((o) => o.queueStatus === 'WAITING' && ['SCHEDULED', 'PREPARED'].includes(o.status));
+  if (!next) return res.json({ message: 'Nobody waiting', serving: null });
+  await next.update({ queueStatus: 'CALLED', calledAt: new Date() });
+  return res.json({ message: `Token ${next.tokenNo} called`, serving: { id: next.id, tokenNo: next.tokenNo, patient: next.Patient?.name } });
+}
+
+// POST /api/radiology/orders/:id/queue  { action: skip | recall | done | call }
+async function queueAction(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  const action = String(req.body.action || '');
+  if (action === 'skip') {
+    await o.update({ queueStatus: 'SKIPPED' });
+    return res.json({ message: `Token ${o.tokenNo} skipped` });
+  }
+  if (action === 'done') {
+    await o.update({ queueStatus: 'DONE' });
+    return res.json({ message: `Token ${o.tokenNo} done` });
+  }
+  if (action === 'recall' || action === 'call') {
+    // Whoever is being served in the same room is finished first.
+    const others = await RadiologyOrder.findAll({ where: { clientId: o.clientId, slotDate: o.slotDate, modality: o.modality, queueStatus: 'CALLED', id: { [Op.ne]: o.id } } });
+    for (const x of others) await x.update({ queueStatus: 'DONE' }); // eslint-disable-line no-await-in-loop
+    await o.update({ queueStatus: 'CALLED', calledAt: new Date() });
+    return res.json({ message: `Token ${o.tokenNo} called` });
+  }
+  return res.status(400).json({ message: 'Unknown action' });
+}
+
+module.exports = {
+  listModalities, saveModality, getSlots, listOrders, getOrder, prepare, acquire, saveReport, approve, sendBack, getQueue, callNext, queueAction,
+};

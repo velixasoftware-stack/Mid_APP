@@ -187,6 +187,31 @@ export default function BillReceiptSheet({ bill }) {
           </tbody>
         </table>
 
+        {/* Radiology tests: the day's token number and the booked slot. */}
+        {bill.radiology?.filter((r) => r.status !== 'CANCELLED').length > 0 && (
+          <div className="bill-rad-token">
+            {[...new Map(bill.radiology.map((r) => [`${r.slotDate}|${r.tokenNo}`, r])).values()].map((t) => (
+              <div key={`${t.slotDate}-${t.tokenNo}`} className="bill-rad-token-box">
+                <span>TOKEN NO</span>
+                <strong>{t.tokenNo}</strong>
+              </div>
+            ))}
+            <table>
+              <thead><tr><th>Radiology Exam</th><th>Modality</th><th>Date</th><th>Slot</th><th>Token</th></tr></thead>
+              <tbody>
+                {bill.radiology.map((r) => (
+                  <tr key={r.billItemId}>
+                    <td>{r.testName}</td><td>{r.modality}</td>
+                    <td>{new Date(`${r.slotDate}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                    <td>{r.slotTime ? (() => { const [h, m] = r.slotTime.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; })() : '—'}</td>
+                    <td><strong>{r.tokenNo}</strong></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
         <div className="bill-receipt-footer">
           {Number(receivedShown) > 0 && (
             <p className="bill-receipt-words">

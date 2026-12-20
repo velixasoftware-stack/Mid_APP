@@ -154,7 +154,8 @@ async function listSamples(req, res) {
   const wantStage = req.query.stage ? String(req.query.stage) : null; // a workflow step's own screen
   // Not collected yet: the billing location's. Collected: the processing location's.
   const stage = wantStage ? (wantStage === 'COLLECTION' ? 'collection' : 'both') : !status ? 'both' : status === 'PENDING_COLLECTION' ? 'collection' : 'processing';
-  const where = { clientId, ...sampleLocationWhere(req, stage) };
+  // Radiology tests live in the Radiology module, not on the lab screens.
+  const where = { clientId, isRadiology: false, ...sampleLocationWhere(req, stage) };
   if (status) where.status = status;
   // Sample Receiving lists only what is processed at the center logged in at - a
   // sample sent from AMEERPET to KUKATPALLY shows at KUKATPALLY, not AMEERPET.
@@ -231,7 +232,7 @@ async function collectSamples(req, res) {
   if (ids.length === 0) return res.status(400).json({ message: 'Select at least one test to collect' });
 
   const samples = await Sample.findAll({
-    where: { id: ids, clientId },
+    where: { id: ids, clientId, isRadiology: false },
     include: [{ model: BillItem, where: { billId: req.params.billId }, include: [TestMaster] }],
   });
   if (samples.length !== ids.length) return res.status(404).json({ message: 'Some selected tests were not found on this order' });
@@ -270,7 +271,7 @@ async function receiveSamples(req, res) {
   if (barcodes.length === 0 && ids.length === 0) return res.status(400).json({ message: 'Scan or enter a barcode, order number or Send No' });
 
   // Received at the location that processes the test (the center logged in at).
-  const where = { clientId, ...sampleLocationWhere(req, 'processing'), ...(workLocationId(req) ? { [Op.and]: [processedAt(workLocationId(req))] } : {}) };
+  const where = { clientId, isRadiology: false, ...sampleLocationWhere(req, 'processing'), ...(workLocationId(req) ? { [Op.and]: [processedAt(workLocationId(req))] } : {}) };
   const include = [{ model: BillItem, attributes: ['id', 'status'], include: [{ model: TestMaster, attributes: ['testName'] }, { model: Bill, attributes: ['billNo'], include: [{ model: Patient, attributes: ['name'] }] }] }];
   const or = [];
   if (barcodes.length) or.push({ barcode: barcodes });
@@ -661,8 +662,8 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
     ],
   });
   const releasedSamples = provisionalIds
-    ? samples.filter((s) => provisionalIds.includes(s.id) && s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED')
-    : samples.filter((s) => s.status === 'RELEASED');
+    ? samples.filter((s) => provisionalIds.includes(s.id) && s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED' && !s.isRadiology)
+    : samples.filter((s) => s.status === 'RELEASED' && !s.isRadiology); // radiology reports print from the Radiology module
   if (releasedSamples.length === 0) return null;
   // This client's own specimen per test, where it set one (else Chief Admin's sample type).
   const specimenByTestId = new Map((await ClientTestSpecimen.findAll({
@@ -944,6 +945,7 @@ async function getPendingTests(req, res) {
   const samples = await Sample.findAll({
     where: {
       clientId,
+      isRadiology: false, // radiology tests: Radiology module
       [Op.and]: [sampleLocationWhere(req, 'both')],
       status: { [Op.in]: PENDING_STATUS_LABEL[status] ? [status] : Object.keys(PENDING_STATUS_LABEL) },
     },

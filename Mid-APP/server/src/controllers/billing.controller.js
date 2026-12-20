@@ -1,8 +1,9 @@
 const { Op } = require('sequelize');
 const {
   sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient, ClientWorkflow,
-  ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation, ClientTestProcessingLocation,
+  ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation, ClientTestProcessingLocation, RadiologyOrder,
 } = require('../models');
+const { modalityOf, slotProblem, tokenFor } = require('../utils/radiology');
 const { locationWhere, sessionLocationId, applyLocationPrices, processingLocationsFor, barcodeReceiveRequired } = require('../utils/location');
 const { workflowFor, startFields, nextStep } = require('../utils/workflow');
 
@@ -206,6 +207,24 @@ async function createBill(req, res) {
     }
   }
 
+  // Radiology tests (Test Master "Is Radiology") go to the Radiology module and
+  // each needs its booked date and slot (picked with the calendar at billing).
+  const lineTests = await TestMaster.findAll({ where: { id: lines.map((l) => l.testId) }, attributes: ['id', 'testName', 'category', 'isRadiology'] });
+  const radTests = new Map(lineTests.filter((x) => x.isRadiology).map((x) => [x.id, x]));
+  const radSlots = req.body.radiologySlots && typeof req.body.radiologySlots === 'object' ? req.body.radiologySlots : {};
+  const slotUse = new Map(); // the same bill taking one slot twice
+  for (const l of lines) {
+    const rt = radTests.get(l.testId);
+    if (!rt) continue; // eslint-disable-line no-continue
+    const slot = radSlots[l.testId] || radSlots[String(l.testId)];
+    const modality = modalityOf(rt);
+    const key = `${modality}|${slot?.date}|${slot?.time}`;
+    const problem = await slotProblem(clientId, locationId, modality, slot, null, slotUse.get(key) || 0); // eslint-disable-line no-await-in-loop
+    if (problem) return res.status(400).json({ message: `${rt.testName}: ${problem}` });
+    slotUse.set(key, (slotUse.get(key) || 0) + 1);
+    l.radiology = { modality, date: slot.date, time: slot.time };
+  }
+
   // Ref. Doctor is required on every bill: none given = "Self".
   const doctor = await findOrCreateDoctor(clientId, String(referredDoctorName || '').trim() || 'Self');
   const discountAmount = Number(discount) || 0;
@@ -338,6 +357,24 @@ async function createBill(req, res) {
           billId: bill.id, testId: line.testId, price: line.price, originalPrice: line.originalPrice, packageId: line.packageId,
         }, { transaction: t });
 
+        if (line.radiology) {
+          // Radiology: no specimen - its own module from Patient Preparation on.
+          const radSample = await Sample.create({
+            clientId, billItemId: billItem.id, locationId, processingLocationId: locationId,
+            barcode: autoBarcodes.length ? autoBarcodes.shift() : (await nextBarcodes(clientId, 1, t))[0],
+            status: 'PENDING_COLLECTION', isRadiology: true,
+          }, { transaction: t });
+          await Report.create({ sampleId: radSample.id, status: 'PENDING' }, { transaction: t });
+          const tokenNo = await tokenFor(clientId, locationId, bill.id, line.radiology.date, t);
+          // Checked again under the token lock, so two counters can't overfill one slot.
+          const full = await slotProblem(clientId, locationId, line.radiology.modality, line.radiology, t);
+          if (full) throw new Error(full);
+          await RadiologyOrder.create({
+            clientId, locationId, billId: bill.id, billItemId: billItem.id, sampleId: radSample.id, patientId: patient.id, testId: line.testId,
+            modality: line.radiology.modality, slotDate: line.radiology.date, slotTime: line.radiology.time, tokenNo,
+          }, { transaction: t });
+          continue; // eslint-disable-line no-continue
+        }
         const manualBarcode = barcodes?.[line.testId]?.toString().trim();
         const sample = await Sample.create({
           clientId, billItemId: billItem.id, locationId, processingLocationId: processedAt(line.testId),
@@ -379,6 +416,11 @@ async function getBill(req, res) {
     bill.setDataValue('payorStatus', invItem?.PayorInvoice?.status || 'DUE');
     bill.setDataValue('payorInvoiceNo', invItem?.PayorInvoice?.invoiceNo || null);
   }
+  // Radiology tests: the booked slot and the day's token, printed on the bill copy.
+  const rad = await RadiologyOrder.findAll({ where: { billId: bill.id, clientId }, include: [{ model: TestMaster, attributes: ['testName'] }], order: [['slotDate', 'ASC'], ['slotTime', 'ASC']] });
+  bill.setDataValue('radiology', rad.map((r) => ({
+    billItemId: r.billItemId, testId: r.testId, testName: r.TestMaster?.testName, modality: r.modality, slotDate: r.slotDate, slotTime: r.slotTime, tokenNo: r.tokenNo, status: r.status,
+  })));
   // Per-test charge after the bill discount, and the active tests' share of
   // the discount - see utils/billCharges.js.
   return res.json(withCharges(bill));
@@ -411,6 +453,13 @@ async function addBillItem(req, res) {
   const existingActive = await BillItem.findOne({ where: { billId: bill.id, testId, status: 'ACTIVE' } });
   if (existingActive) return res.status(409).json({ message: 'This test is already active on this bill' });
 
+  // A radiology test needs its date and slot ({ slot: { date, time } }).
+  const radSlot = req.body.slot || null;
+  if (priceRow.TestMaster?.isRadiology) {
+    const problem = await slotProblem(clientId, bill.locationId, modalityOf(priceRow.TestMaster), radSlot);
+    if (problem) return res.status(400).json({ message: `${priceRow.TestMaster.testName}: ${problem}` });
+  }
+
   let price = Number(priceRow.price);
   if (bill.payorId) {
     const payorPrice = await PayorTestPrice.findOne({ where: { payorId: bill.payorId, testId } });
@@ -422,6 +471,21 @@ async function addBillItem(req, res) {
       billId: bill.id, testId, price, originalPrice: Number(priceRow.price),
     }, { transaction: t });
 
+    if (priceRow.TestMaster?.isRadiology) {
+      // Radiology test added to an order: booked like at billing.
+      const modality = modalityOf(priceRow.TestMaster);
+      const tokenNo = await tokenFor(clientId, bill.locationId, bill.id, radSlot.date, t);
+      const full = await slotProblem(clientId, bill.locationId, modality, radSlot, t);
+      if (full) throw new Error(full);
+      const radSample = await Sample.create({
+        clientId, billItemId: billItem.id, locationId: bill.locationId, processingLocationId: bill.locationId, barcode: (await nextBarcodes(clientId, 1, t))[0], status: 'PENDING_COLLECTION', isRadiology: true,
+      }, { transaction: t });
+      await Report.create({ sampleId: radSample.id, status: 'PENDING' }, { transaction: t });
+      await RadiologyOrder.create({
+        clientId, locationId: bill.locationId, billId: bill.id, billItemId: billItem.id, sampleId: radSample.id, patientId: bill.patientId, testId,
+        modality, slotDate: radSlot.date, slotTime: radSlot.time, tokenNo,
+      }, { transaction: t });
+    } else {
     const processedAt = await processingLocationsFor(clientId, [testId], bill.locationId, t);
     const workflowOf = await workflowStartsFor(clientId, [testId], t);
     const sample = await Sample.create({
@@ -429,6 +493,7 @@ async function addBillItem(req, res) {
       ...wfStart(workflowOf(testId), false),
     }, { transaction: t });
     await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
+    }
 
     // This new test's own share of GST, at the bill's existing rate - keeps
     // the tax breakdown consistent with what was charged on every other test
@@ -812,6 +877,8 @@ async function billingSettingsJson(client) {
     barcodeReceiveActive: await barcodeReceiveRequired(client.id),
     // Tests routed to another location: the Sample Send step (collection center -> processing center).
     sampleSendActive: (await ClientTestProcessingLocation.count({ where: { clientId: client.id } })) > 0,
+    // Any test with Test Master "Is Radiology": the Radiology menu and the billing calendar.
+    radiologyActive: (await TestMaster.count({ where: { clientId: client.id, isRadiology: true } })) > 0,
     // Steps any test-group workflow uses - the menu shows those step screens.
     workflowStepsInUse: [...new Set((await ClientWorkflow.findAll({ where: { clientId: client.id }, attributes: ['steps'] })).flatMap((w) => w.steps || []))],
   };

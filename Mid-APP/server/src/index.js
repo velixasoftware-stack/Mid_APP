@@ -232,6 +232,8 @@ async function start() {
     'ALTER TABLE test_master ADD COLUMN IF NOT EXISTS "isHistopathology" BOOLEAN NOT NULL DEFAULT false',
     'ALTER TABLE test_master ADD COLUMN IF NOT EXISTS "isRadiology" BOOLEAN NOT NULL DEFAULT false',
     'ALTER TABLE test_master ADD COLUMN IF NOT EXISTS "isCulture" BOOLEAN NOT NULL DEFAULT false',
+    // Radiology module: radiology tests stay off the lab screens.
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "isRadiology" BOOLEAN NOT NULL DEFAULT false',
     // Sample Send (bunches of samples sent to the processing location).
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sampleBatchId" INTEGER',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMPTZ',

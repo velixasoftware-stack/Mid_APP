@@ -26,6 +26,14 @@ export const SCREEN_CATALOG = [
   { key: 'wf-quality-review', to: '/app/wf/quality-review', label: 'Quality Review', icon: 'check', group: 'Workflow', step: 'QUALITY_REVIEW', nav: false },
   { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL', nav: false },
   { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Tests', icon: 'clock', group: 'Laboratory' },
+  // Radiology module (tests with Test Master "Is Radiology") - shown for labs that have such tests.
+  { key: 'rad-prep', to: '/app/radiology/preparation', label: 'Patient Preparation', icon: 'check', group: 'Radiology', radiology: true },
+  { key: 'rad-acquisition', to: '/app/radiology/acquisition', label: 'Image Acquisition', icon: 'lab', group: 'Radiology', radiology: true },
+  { key: 'rad-reporting', to: '/app/radiology/reporting', label: 'Radiologist Reporting', icon: 'edit', group: 'Radiology', radiology: true },
+  { key: 'rad-approval', to: '/app/radiology/authentication', label: 'Report Authentication', icon: 'reports', group: 'Radiology', radiology: true },
+  { key: 'rad-queue', to: '/app/radiology/token-queue', label: 'Token Queue', icon: 'team', group: 'Radiology', radiology: true },
+  { key: 'rad-display', to: '/app/radiology/display', label: 'Token Display (TV)', icon: 'home', group: 'Radiology', radiology: true },
+  { key: 'rad-setup', to: '/app/radiology/setup', label: 'Radiology Setup', icon: 'masters', group: 'Radiology', radiology: true },
   { key: 'reports', to: '/app/reports', label: 'Reports', icon: 'reports', group: 'Manager' },
   { key: 'report-branding', to: '/app/report-branding', label: 'Report Branding', icon: 'branding', group: 'Manager' },
   { key: 'payor-invoices', to: '/app/payor-invoices', label: 'Payor Invoices', icon: 'invoice', group: 'Manager' },
@@ -59,7 +67,7 @@ const EXTRA_NAV = [
   { adminOnly: true, to: '/app/roles', label: 'Roles & Screens', icon: 'branding', group: 'Admin' },
 ];
 
-const NAV_GROUP_ORDER = ['Front Office', 'Laboratory', 'Workflow', 'Manager', 'Admin', 'General'];
+const NAV_GROUP_ORDER = ['Front Office', 'Laboratory', 'Radiology', 'Workflow', 'Manager', 'Admin', 'General'];
 
 /** "Front Office" -> "front-office", so each group can carry its own accent color in CSS. */
 function groupSlug(label) {
@@ -294,7 +302,9 @@ export function AppLayout() {
   const [needReceive, setNeedReceive] = useState(!!auth?.client?.requireBarcodeReceive);
   // Workflow step screens show only for steps a test-group workflow uses.
   const [stepsInUse, setStepsInUse] = useState([]);
+  const [radiologyOn, setRadiologyOn] = useState(false); // the lab has Is Radiology tests
   const links = getNavLinks(auth?.user)
+    .filter((l) => !l.radiology || radiologyOn)
     .filter((l) => l.key !== 'barcode-receive' || needReceive || stepsInUse.includes('BARCODE_RECEIVE'))
     .filter((l) => !l.step || stepsInUse.includes(l.step));
   // Collapsed = icons only; remembered on this computer.
@@ -349,7 +359,7 @@ export function AppLayout() {
     // Re-read this user's own screens: a role may have changed since login.
     api.get('/role-screens/mine').then((r) => setMyScreens(r.data)).catch(() => {});
     const loadReceive = () => api.get('/billing-settings')
-      .then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setStepsInUse(r.data.workflowStepsInUse || []); }).catch(() => {});
+      .then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setStepsInUse(r.data.workflowStepsInUse || []); setRadiologyOn(!!r.data.radiologyActive); }).catch(() => {});
     loadReceive();
     // Orders > Settings turned the Barcode Received step on/off: update the menu now.
     window.addEventListener('vl-settings-changed', loadReceive);

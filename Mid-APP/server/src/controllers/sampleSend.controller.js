@@ -64,6 +64,7 @@ async function pendingSend(req, res) {
   const samples = await Sample.findAll({
     where: {
       clientId,
+      isRadiology: false,
       status: { [Op.notIn]: ['PENDING_COLLECTION', 'CANCELLED', 'RELEASED'] },
       sentAt: null,
       receivedAt: null,

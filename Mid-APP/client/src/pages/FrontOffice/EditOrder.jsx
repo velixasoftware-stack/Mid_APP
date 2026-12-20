@@ -4,6 +4,7 @@ import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import PatientTitleSelect from '../../components/PatientTitleSelect';
 import { patientLabel } from '../../utils/format';
+import RadiologySlotPicker from '../../components/RadiologySlotPicker';
 
 const PAYMENT_MODES = ['Cash', 'Card', 'UPI', 'Insurance'];
 const money = (n) => Number(n || 0).toFixed(2);
@@ -63,12 +64,16 @@ export default function EditOrder() {
     )).slice(0, 20)
     : [];
 
-  async function handleAddTest(testId) {
+  const [slotFor, setSlotFor] = useState(null); // radiology test being added: pick its slot first
+  async function handleAddTest(testId, slot = null) {
     if (addingTestId) return; // guard against rapid double-click adding the test twice
+    const row = prices.find((p) => p.testId === testId);
+    if (row?.TestMaster?.isRadiology && !slot) { setSlotFor({ testId, testName: row.TestMaster.testName }); return; }
+    setSlotFor(null);
     setError('');
     setAddingTestId(testId);
     try {
-      await api.post(`/billing/bills/${billId}/items`, { testId });
+      await api.post(`/billing/bills/${billId}/items`, { testId, ...(slot ? { slot } : {}) });
       setTestQuery('');
       await load();
     } catch (err) {
@@ -451,6 +456,10 @@ export default function EditOrder() {
             </form>
           </div>
         </div>
+      )}
+      {slotFor && (
+        <RadiologySlotPicker testId={slotFor.testId} testName={slotFor.testName}
+          onClose={() => setSlotFor(null)} onPick={(slot) => handleAddTest(slotFor.testId, slot)} />
       )}
     </div>
   );

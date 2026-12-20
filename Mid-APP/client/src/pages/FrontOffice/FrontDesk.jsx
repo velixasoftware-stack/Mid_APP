@@ -5,6 +5,7 @@ import BillReceiptSheet from '../../components/BillReceiptSheet';
 import ShareButton from '../../components/ShareButton';
 import ReferralDoctorPicker from '../../components/ReferralDoctorPicker';
 import PatientTitleSelect from '../../components/PatientTitleSelect';
+import RadiologySlotPicker, { slotText } from '../../components/RadiologySlotPicker';
 
 function todayISO() {
   return new Date().toISOString().slice(0, 10);
@@ -37,6 +38,9 @@ export default function FrontDesk() {
   const [packages, setPackages] = useState([]);
   const [selectedPackages, setSelectedPackages] = useState([]); // package ids - each bills all its tests at the package price
   const [barcodes, setBarcodes] = useState({}); // { [testId]: barcode } - optional, per test
+  // Radiology tests: the booked date + slot per test ({ [testId]: { date, time } }) - required.
+  const [radSlots, setRadSlots] = useState({});
+  const [slotFor, setSlotFor] = useState(null); // { testId, testName } - picker open
   const [testQuery, setTestQuery] = useState('');
   const [showTestResults, setShowTestResults] = useState(false);
   const testBoxRef = useRef(null);
@@ -159,6 +163,17 @@ export default function FrontDesk() {
   function removeTest(testId) {
     setSelectedTests((prev) => prev.filter((id) => id !== testId));
     setBarcodes((prev) => { const next = { ...prev }; delete next[testId]; return next; });
+    setRadSlots((prev) => { const next = { ...prev }; delete next[testId]; return next; });
+  }
+  // 📅 for a radiology test: the booked slot, or a required "Book slot" button.
+  function slotButton(testId, testName) {
+    const slot = radSlots[testId];
+    return (
+      <button type="button" className={`rad-book${slot ? ' booked' : ''}`} onClick={() => setSlotFor({ testId, testName })}
+        title="Radiology: pick the date and slot (required)">
+        📅 {slot ? slotText(slot) : 'Book slot *'}
+      </button>
+    );
   }
   function setBarcode(testId, value) {
     setBarcodes((prev) => ({ ...prev, [testId]: value }));
@@ -267,9 +282,20 @@ export default function FrontDesk() {
       setError(`Payment Transaction Number is required for ${paymentMode} payments.`);
       return;
     }
+    // Every radiology test needs its date and slot.
+    const radTestsOnBill = [
+      ...selectedPrices.filter((p) => p.TestMaster?.isRadiology).map((p) => ({ id: p.testId, name: p.TestMaster.testName })),
+      ...chosenPackages.flatMap((pkg) => pkg.TestMasters.filter((t) => t.isRadiology).map((t) => ({ id: t.id, name: t.testName }))),
+    ];
+    const noSlot = radTestsOnBill.find((t) => !radSlots[t.id]);
+    if (noSlot) {
+      setError(`${noSlot.name}: book the date and slot (📅) first.`);
+      return;
+    }
     setGenerating(true);
     try {
       const payload = {
+        radiologySlots: Object.fromEntries(radTestsOnBill.map((t) => [t.id, radSlots[t.id]])),
         testIds: selectedTests,
         packageIds: selectedPackages,
         referredDoctorName: doctorName.trim() || undefined,
@@ -315,6 +341,7 @@ export default function FrontDesk() {
     setSelectedTests([]);
     setSelectedPackages([]);
     setBarcodes({});
+    setRadSlots({});
     setBillingType('DIRECT');
     setDoctorName('Self');
     setPayorId('');
@@ -503,12 +530,14 @@ export default function FrontDesk() {
                     <div className="selected-item-row" key={`pkg-${pkg.id}-t-${t.id}`} style={{ paddingLeft: 28, background: '#f8fafc' }}>
                       <span style={{ fontSize: 13 }}>↳ {t.testName}</span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        {t.isRadiology ? slotButton(t.id, t.testName) : (
                         <input
                           value={barcodes[t.id] || ''}
                           onChange={(e) => setBarcode(t.id, e.target.value)}
                           placeholder="Barcode (optional, scan or type)"
                           style={{ width: 190 }}
                         />
+                        )}
                         <span style={{ fontSize: 12, color: '#94a3b8', minWidth: 70 }}>In package</span>
                       </span>
                     </div>
@@ -517,20 +546,27 @@ export default function FrontDesk() {
               ))}
               {selectedPrices.map((p) => (
                 <div className="selected-item-row" key={p.id}>
-                  <span>{p.TestMaster?.testName}</span>
+                  <span>{p.TestMaster?.testName}{p.TestMaster?.isRadiology && <span className="rad-tag">Radiology</span>}</span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    {p.TestMaster?.isRadiology ? slotButton(p.testId, p.TestMaster.testName) : (
                     <input
                       value={barcodes[p.testId] || ''}
                       onChange={(e) => setBarcode(p.testId, e.target.value)}
                       placeholder="Barcode (optional, scan or type)"
                       style={{ width: 190 }}
                     />
+                    )}
                     {priceCell(effectivePrice(p), `t-${p.testId}`)}
                     <button type="button" onClick={() => removeTest(p.testId)}>Remove</button>
                   </span>
                 </div>
               ))}
             </div>
+          )}
+          {slotFor && (
+            <RadiologySlotPicker testId={slotFor.testId} testName={slotFor.testName} value={radSlots[slotFor.testId]}
+              onClose={() => setSlotFor(null)}
+              onPick={(slot) => { setRadSlots((prev) => ({ ...prev, [slotFor.testId]: slot })); setSlotFor(null); }} />
           )}
           {hasItems && (
             <p style={{ fontSize: 11.5, color: '#94a3b8', margin: '6px 0 0' }}

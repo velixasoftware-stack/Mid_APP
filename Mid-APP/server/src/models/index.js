@@ -996,8 +996,60 @@ const Sample = sequelize.define('Sample', {
   sampleBatchId: { type: DataTypes.INTEGER },
   sentAt: { type: DataTypes.DATE },
   sentBy: { type: DataTypes.STRING },
+  // A radiology test (Test Master "Is Radiology"): handled in the Radiology
+  // module (RadiologyOrder), never on the lab screens.
+  isRadiology: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   ...AUDIT_FIELDS,
 }, { tableName: 'sample' });
+
+// Radiology: one modality's setup (CT, MRI, USG, X-Ray - the radiology test's
+// group name): its slots for booking at billing, its room/counter on the token
+// queue, and the patient preparation checklist.
+const RadiologyModality = sequelize.define('RadiologyModality', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  name: { type: DataTypes.STRING(80), allowNull: false },
+  room: { type: DataTypes.STRING(60) },
+  startTime: { type: DataTypes.STRING(5), allowNull: false, defaultValue: '09:00' },
+  endTime: { type: DataTypes.STRING(5), allowNull: false, defaultValue: '18:00' },
+  slotMinutes: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 15 },
+  perSlot: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+  prepItems: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  ...AUDIT_FIELDS,
+}, { tableName: 'radiology_modality', indexes: [{ unique: true, fields: ['clientId', 'name'] }] });
+
+// Radiology: one radiology test on a bill - its booked slot and day token, and
+// its way through Patient Preparation -> Image Acquisition -> Reporting &
+// Verification -> Authentication & Delivery.
+const RadiologyOrder = sequelize.define('RadiologyOrder', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  locationId: { type: DataTypes.INTEGER },
+  billId: { type: DataTypes.INTEGER, allowNull: false },
+  billItemId: { type: DataTypes.INTEGER, allowNull: false },
+  sampleId: { type: DataTypes.INTEGER },
+  patientId: { type: DataTypes.INTEGER },
+  testId: { type: DataTypes.INTEGER },
+  modality: { type: DataTypes.STRING(80) },
+  slotDate: { type: DataTypes.DATEONLY, allowNull: false },
+  slotTime: { type: DataTypes.STRING(5) }, // "09:30"; null = walk-in, no slot
+  tokenNo: { type: DataTypes.INTEGER, allowNull: false }, // running number per day
+  // SCHEDULED -> PREPARED -> ACQUIRED -> VERIFIED -> APPROVED
+  status: { type: DataTypes.STRING(12), allowNull: false, defaultValue: 'SCHEDULED' },
+  // Token queue: WAITING -> CALLED -> DONE, or SKIPPED (recalled later)
+  queueStatus: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'WAITING' },
+  calledAt: { type: DataTypes.DATE },
+  prep: { type: DataTypes.JSONB }, // { checks: { item: true }, notes, at, by }
+  acquisition: { type: DataTypes.JSONB }, // { checks, notes, at, by }
+  report: { type: DataTypes.JSONB }, // { findings, impression, savedAt, savedBy }
+  verifiedAt: { type: DataTypes.DATE },
+  verifiedBy: { type: DataTypes.STRING },
+  approvedAt: { type: DataTypes.DATE },
+  approvedBy: { type: DataTypes.STRING },
+  delivery: { type: DataTypes.JSONB }, // { whatsapp, email, print, results }
+  ...AUDIT_FIELDS,
+}, { tableName: 'radiology_order', indexes: [{ fields: ['clientId', 'slotDate'] }, { fields: ['billId'] }] });
 
 // Sample Send: a bunch of collected samples sent together from one location
 // (collection center) to the location that processes them, under one Send No.
@@ -1319,12 +1371,21 @@ sequelize.addHook('beforeBulkUpdate', (options) => {
   }
 });
 
+RadiologyOrder.belongsTo(Bill, { foreignKey: 'billId' });
+RadiologyOrder.belongsTo(BillItem, { foreignKey: 'billItemId' });
+RadiologyOrder.belongsTo(Sample, { foreignKey: 'sampleId' });
+RadiologyOrder.belongsTo(Patient, { foreignKey: 'patientId' });
+RadiologyOrder.belongsTo(TestMaster, { foreignKey: 'testId' });
+Bill.hasMany(RadiologyOrder, { foreignKey: 'billId' });
+
 SampleBatch.hasMany(Sample, { foreignKey: 'sampleBatchId' });
 Sample.belongsTo(SampleBatch, { foreignKey: 'sampleBatchId' });
 
 module.exports = {
   sequelize,
   SampleBatch,
+  RadiologyModality,
+  RadiologyOrder,
   ChiefAdmin,
   NotificationSetting,
   NotificationTemplate,
