@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../api/client';
+import WorklistFilters, { EMPTY_FILTERS, passesFilters } from './WorklistFilters';
 import ReviewResults from './ReviewResults';
 import LabReport from './LabReport';
 
@@ -19,7 +20,6 @@ const MODE = {
 };
 const PAGE = 10;
 
-const istDay = (iso) => (iso ? new Date(new Date(iso).getTime() + 330 * 60000).toISOString().slice(0, 10) : '');
 const fmtDT = (iso) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
 const fmtD = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' }) : '—');
 const testOf = (s) => s.BillItem?.TestMaster || {};
@@ -107,7 +107,7 @@ export default function ResultDesk({ stage }) {
   const mode = MODE[stage];
   const editing = stage === 'RESULT_ENTRY';
   const [samples, setSamples] = useState(null);
-  const [filters, setFilters] = useState({ dept: '', from: '', to: '', q: '' });
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [page, setPage] = useState(0);
   const [billId, setBillId] = useState(null);
   const [checked, setChecked] = useState(() => new Set());
@@ -137,18 +137,11 @@ export default function ResultDesk({ stage }) {
   }
   useEffect(() => { setBillId(null); load().catch((e) => setError(e.response?.data?.message || 'Could not load')); }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const departments = useMemo(() => [...new Set((samples || []).map((s) => testOf(s).category?.trim() || 'Other'))].sort(), [samples]);
   const orders = useMemo(() => {
-    const q = filters.q.trim().toLowerCase();
     const map = new Map();
     for (const s of samples || []) {
-      const bill = s.BillItem?.Bill;
-      if (!bill) continue;
-      if (filters.dept && (testOf(s).category?.trim() || 'Other') !== filters.dept) continue;
-      const day = bill.walkInDate || istDay(bill.createdAt);
-      if (filters.from && day < filters.from) continue;
-      if (filters.to && day > filters.to) continue;
-      if (q && ![bill.Patient?.name, bill.Patient?.umr, bill.Patient?.mobile, bill.billNo, s.barcode, s.accessionNo].filter(Boolean).join(' ').toLowerCase().includes(q)) continue;
+      if (!passesFilters(s, filters)) continue;
+      const bill = s.BillItem.Bill;
       if (!map.has(bill.id)) map.set(bill.id, { billId: bill.id, billNo: bill.billNo, bill, patient: bill.Patient, samples: [] });
       map.get(bill.id).samples.push(s);
     }
@@ -242,18 +235,7 @@ export default function ResultDesk({ stage }) {
 
   return (
     <div className="rd">
-      <div className="rd-filters">
-        <select value={filters.dept} onChange={(e) => { setFilters((f) => ({ ...f, dept: e.target.value })); setPage(0); }} aria-label="Department">
-          <option value="">All departments</option>
-          {departments.map((d) => <option key={d}>{d}</option>)}
-        </select>
-        <label><span>From</span><input type="date" value={filters.from} onChange={(e) => { setFilters((f) => ({ ...f, from: e.target.value })); setPage(0); }} /></label>
-        <label><span>To</span><input type="date" value={filters.to} onChange={(e) => { setFilters((f) => ({ ...f, to: e.target.value })); setPage(0); }} /></label>
-        <span className="rd-status">{mode.pill}</span>
-        <span style={{ flex: 1 }} />
-        <button type="button" className="secondary" onClick={() => { setFilters({ dept: '', from: '', to: '', q: '' }); setPage(0); }}>Clear</button>
-        <button type="button" onClick={() => load()} disabled={busy}>⟳ Refresh</button>
-      </div>
+      <WorklistFilters samples={samples} filters={filters} status={mode.pill} onChange={(f) => { setFilters(f); setPage(0); }} />
       {error && <p className="error-text">{error}</p>}
       {message && <p className="rd-msg">{message}</p>}
 

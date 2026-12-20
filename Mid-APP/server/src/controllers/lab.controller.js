@@ -72,7 +72,8 @@ function buildSampleIncludes(clientId) {
             { model: ParameterMaster, as: 'AssignedParameters', where: paramWhere, required: false, through: { attributes: [] } },
           ],
         },
-        { model: Bill, include: [Patient] },
+        // Payor (client) and referring doctor - the worklists filter by them.
+        { model: Bill, include: [Patient, { model: Payor, attributes: ['id', 'name'] }, { model: ReferralDoctor, attributes: ['id', 'name', 'mobile'] }] },
       ],
     },
     Report,

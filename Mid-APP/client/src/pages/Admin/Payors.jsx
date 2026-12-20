@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import SearchSelect from '../../components/SearchSelect';
 import { downloadFile } from '../../utils/download';
+import RefDoctors from './RefDoctors';
 
 function blankPayor() {
   return { name: '', contactPerson: '', mobile: '', email: '', address: '', billingCycle: 'MONTHLY' };
 }
 
-export default function Payors() {
+function PayorMaster() {
   const [tests, setTests] = useState([]);
   const [prices, setPrices] = useState([]);
   const [payors, setPayors] = useState([]);
@@ -221,6 +222,21 @@ export default function Payors() {
           {bulkMessage && <p>{bulkMessage}</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Payors screen: Payor or Ref Doctor creation, picked with the radio at the top. */
+export default function Payors() {
+  const [kind, setKind] = useState(() => sessionStorage.getItem('vl_payor_kind') || 'payor');
+  const pick = (k) => { setKind(k); sessionStorage.setItem('vl_payor_kind', k); };
+  return (
+    <div>
+      <div className="card rdoc-switch" role="radiogroup" aria-label="Create">
+        <label className={kind === 'payor' ? 'on' : ''}><input type="radio" name="payorKind" checked={kind === 'payor'} onChange={() => pick('payor')} /> Payor</label>
+        <label className={kind === 'doctor' ? 'on' : ''}><input type="radio" name="payorKind" checked={kind === 'doctor'} onChange={() => pick('doctor')} /> Ref Doctor</label>
+      </div>
+      {kind === 'payor' ? <PayorMaster /> : <RefDoctors />}
     </div>
   );
 }

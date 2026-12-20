@@ -687,6 +687,17 @@ const ReferralDoctor = sequelize.define('ReferralDoctor', {
   name: { type: DataTypes.STRING, allowNull: false },
   mobile: { type: DataTypes.STRING },
   lastUsedAt: { type: DataTypes.DATE, defaultValue: DataTypes.NOW },
+  // Ref Doctor master (Payors screen): code (auto DR0001 or typed), contacts and
+  // whether reports go to the doctor by email / WhatsApp.
+  doctorCode: { type: DataTypes.STRING(30) },
+  qualification: { type: DataTypes.STRING },
+  hospital: { type: DataTypes.STRING },
+  email: { type: DataTypes.STRING },
+  whatsapp: { type: DataTypes.STRING(20) },
+  address: { type: DataTypes.STRING },
+  sendEmail: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  sendWhatsApp: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   ...AUDIT_FIELDS,
 }, {
   tableName: 'referral_doctor',

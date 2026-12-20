@@ -290,17 +290,6 @@ export function AppLayout() {
   const [menuQuery, setMenuQuery] = useState('');
   const searchRef = useRef(null);
   const navigate = useNavigate();
-  // Top bar search: patient / UMR / mobile / order no. / barcode, opened in Billing (orders) or the worklist.
-  const [globalQuery, setGlobalQuery] = useState('');
-  const canBook = links.some((l) => l.key === 'billing');
-  function globalSearch(e) {
-    e.preventDefault();
-    const q = globalQuery.trim();
-    if (!q) return;
-    const target = links.some((l) => l.key === 'orders') ? '/app/orders' : '/app/lab';
-    navigate(`${target}?q=${encodeURIComponent(q)}`);
-    setGlobalQuery('');
-  }
   function toggleCollapsed() {
     setCollapsed((c) => { localStorage.setItem('vl_nav_collapsed', c ? '0' : '1'); return !c; });
   }
@@ -432,16 +421,6 @@ export function AppLayout() {
               aria-label={collapsed ? 'Maximise menu' : 'Minimise menu'} title={collapsed ? 'Maximise menu' : 'Minimise menu'}>
               <Icon name="menu" size={18} />
             </button>
-            <form className="lab-global-search" onSubmit={globalSearch} role="search">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-              <input value={globalQuery} onChange={(e) => setGlobalQuery(e.target.value)} placeholder="Search patient, UMR, mobile, order no. or barcode" aria-label="Search patients and orders" />
-            </form>
-            {canBook && (
-              <button type="button" className="lab-quick-book" onClick={() => navigate('/app/billing')}>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
-                Quick booking
-              </button>
-            )}
             {auth?.client?.multiLocation && auth.client.locationName && (
               <span className="topbar-location" title="The location you are logged in at"><Icon name="pin" size={14} />{auth.client.locationName}</span>
             )}
