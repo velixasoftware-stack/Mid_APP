@@ -591,6 +591,12 @@ const Payor = sequelize.define('Payor', {
   address: { type: DataTypes.STRING },
   // How often this credit client is invoiced for the patients billed to it.
   billingCycle: { type: DataTypes.ENUM('MONTHLY', 'WEEKLY'), allowNull: false, defaultValue: 'MONTHLY' },
+  // Same master fields as a Ref Doctor: code, WhatsApp, report by email / WhatsApp, sales person.
+  payorCode: { type: DataTypes.STRING(30) },
+  whatsapp: { type: DataTypes.STRING(20) },
+  sendEmail: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  sendWhatsApp: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  salesUserId: { type: DataTypes.INTEGER }, // a lab user with the MARKETING role
   active: { type: DataTypes.BOOLEAN, defaultValue: true },
   ...AUDIT_FIELDS,
 }, {
@@ -698,6 +704,7 @@ const ReferralDoctor = sequelize.define('ReferralDoctor', {
   sendEmail: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   sendWhatsApp: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  salesUserId: { type: DataTypes.INTEGER }, // a lab user with the MARKETING role
   ...AUDIT_FIELDS,
 }, {
   tableName: 'referral_doctor',

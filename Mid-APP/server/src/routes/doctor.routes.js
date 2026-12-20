@@ -9,6 +9,7 @@ router.use(authenticate, requireActiveSubscription, requireScreen('billing', 'or
 router.get('/', ctrl.listDoctors);
 // Ref Doctor master - on the Payors screen.
 router.get('/next-code', requireScreen('payors'), ctrl.getNextCode);
+router.get('/sales-persons', requireScreen('payors'), ctrl.getSalesPeople);
 router.post('/', requireScreen('payors'), ctrl.createDoctor);
 router.put('/:id', requireScreen('payors'), ctrl.updateDoctor);
 

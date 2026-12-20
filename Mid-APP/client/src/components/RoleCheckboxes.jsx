@@ -1,7 +1,7 @@
 // ADMIN is deliberately excluded here: a client's own users are never Admins
 // at creation time - that concept only exists for Chief-Admin-side staff,
 // picked from CHIEF_ADMIN_ROLE_OPTIONS on the Team screen.
-export const ROLE_OPTIONS = ['FRONT_OFFICE', 'LAB_USER', 'MANAGER', 'MASTER_MANAGER'];
+export const ROLE_OPTIONS = ['FRONT_OFFICE', 'LAB_USER', 'MANAGER', 'MASTER_MANAGER', 'MARKETING'];
 export const CHIEF_ADMIN_ROLE_OPTIONS = ['ADMIN', 'MARKETING', 'MARKETING_LEAD'];
 const ROLE_TEXT = { MARKETING_LEAD: 'MARKETING LEAD' };
 

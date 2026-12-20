@@ -1,5 +1,7 @@
 const XLSX = require('xlsx');
+const { Op } = require('sequelize');
 const { Payor, PayorTestPrice, TestMaster } = require('../models');
+const { salesPersonProblem } = require('../utils/salesPeople');
 
 // GET /api/masters/payors
 async function listPayors(req, res) {
@@ -8,22 +10,62 @@ async function listPayors(req, res) {
   return res.json(payors);
 }
 
+const PHONE = /^[0-9+\-\s]{6,20}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const TEXT = ['name', 'payorCode', 'contactPerson', 'mobile', 'whatsapp', 'email', 'address'];
+
+/** The next free auto payor code for this lab: PY0001, PY0002 … */
+async function nextPayorCode(clientId) {
+  const rows = await Payor.findAll({ where: { clientId, payorCode: { [Op.iLike]: 'PY%' } }, attributes: ['payorCode'] });
+  const max = rows.reduce((m, r) => Math.max(m, Number(String(r.payorCode).replace(/^PY/i, '')) || 0), 0);
+  return `PY${String(max + 1).padStart(4, '0')}`;
+}
+
+/** The payor fields from the request, checked. Returns { fields } or { error }. */
+function payorFields(body) {
+  const fields = {};
+  for (const k of TEXT) if (body[k] !== undefined) fields[k] = String(body[k] ?? '').trim() || null;
+  if ('name' in fields && !fields.name) return { error: 'Payor name is required' };
+  if (fields.payorCode && !/^[A-Za-z0-9-]{1,30}$/.test(fields.payorCode)) return { error: 'Payor code: letters, numbers or -, up to 30' };
+  if (fields.mobile && !PHONE.test(fields.mobile)) return { error: 'Enter a valid mobile number' };
+  if (fields.whatsapp && !PHONE.test(fields.whatsapp)) return { error: 'Enter a valid WhatsApp number' };
+  if (fields.email && !EMAIL.test(fields.email)) return { error: 'Enter a valid email ID' };
+  if (body.billingCycle !== undefined) {
+    if (!['MONTHLY', 'WEEKLY'].includes(body.billingCycle)) return { error: 'billingCycle must be MONTHLY or WEEKLY' };
+    fields.billingCycle = body.billingCycle;
+  }
+  for (const k of ['sendEmail', 'sendWhatsApp', 'active']) if (body[k] !== undefined) fields[k] = !!body[k];
+  if (body.salesUserId !== undefined) fields.salesUserId = body.salesUserId === '' || body.salesUserId == null ? null : Number(body.salesUserId);
+  return { fields };
+}
+
+async function payorProblem(clientId, merged, exceptId) {
+  if (merged.sendEmail && !merged.email) return 'Enter the email ID to send reports by email';
+  if (merged.sendWhatsApp && !(merged.whatsapp || merged.mobile)) return 'Enter the WhatsApp number to send reports on WhatsApp';
+  const salesProblem = await salesPersonProblem(clientId, merged.salesUserId);
+  if (salesProblem) return salesProblem;
+  const notMe = exceptId ? { id: { [Op.ne]: exceptId } } : {};
+  if (merged.name && await Payor.findOne({ where: { clientId, name: { [Op.iLike]: merged.name }, ...notMe } })) return 'A payor with this name already exists';
+  if (merged.payorCode && await Payor.findOne({ where: { clientId, payorCode: { [Op.iLike]: merged.payorCode }, ...notMe } })) return `Payor code ${merged.payorCode} is already used`;
+  return null;
+}
+
+// GET /api/masters/payors/next-code
+async function getNextPayorCode(req, res) {
+  return res.json({ payorCode: await nextPayorCode(req.user.clientId) });
+}
+
 // POST /api/masters/payors
-// Body: { name, contactPerson, mobile, email, address, billingCycle }
+// Body: { name, payorCode? (blank = auto), contactPerson, mobile, whatsapp, email, address, billingCycle, sendEmail, sendWhatsApp, salesUserId }
 async function createPayor(req, res) {
   const { clientId } = req.user;
-  const { name, contactPerson, mobile, email, address, billingCycle } = req.body;
-  if (!name) return res.status(400).json({ message: 'Payor name is required' });
-  if (billingCycle && !['MONTHLY', 'WEEKLY'].includes(billingCycle)) {
-    return res.status(400).json({ message: 'billingCycle must be MONTHLY or WEEKLY' });
-  }
-
-  const existing = await Payor.findOne({ where: { clientId, name } });
-  if (existing) return res.status(409).json({ message: 'A payor with this name already exists' });
-
-  const payor = await Payor.create({
-    clientId, name, contactPerson, mobile, email, address, billingCycle: billingCycle || 'MONTHLY',
-  });
+  const { fields, error } = payorFields(req.body);
+  if (error) return res.status(400).json({ message: error });
+  if (!fields.name) return res.status(400).json({ message: 'Payor name is required' });
+  if (!fields.payorCode) fields.payorCode = await nextPayorCode(clientId);
+  const problem = await payorProblem(clientId, fields);
+  if (problem) return res.status(400).json({ message: problem });
+  const payor = await Payor.create({ clientId, billingCycle: 'MONTHLY', ...fields });
   return res.status(201).json(payor);
 }
 
@@ -32,20 +74,13 @@ async function updatePayor(req, res) {
   const { clientId } = req.user;
   const payor = await Payor.findOne({ where: { id: req.params.id, clientId } });
   if (!payor) return res.status(404).json({ message: 'Payor not found' });
-
-  const { name, contactPerson, mobile, email, address, active, billingCycle } = req.body;
-  if (billingCycle && !['MONTHLY', 'WEEKLY'].includes(billingCycle)) {
-    return res.status(400).json({ message: 'billingCycle must be MONTHLY or WEEKLY' });
-  }
-  await payor.update({
-    name: name ?? payor.name,
-    contactPerson: contactPerson ?? payor.contactPerson,
-    mobile: mobile ?? payor.mobile,
-    email: email ?? payor.email,
-    address: address ?? payor.address,
-    active: active ?? payor.active,
-    billingCycle: billingCycle ?? payor.billingCycle,
-  });
+  const { fields, error } = payorFields(req.body);
+  if (error) return res.status(400).json({ message: error });
+  if ('payorCode' in fields && !fields.payorCode) fields.payorCode = payor.payorCode || await nextPayorCode(clientId);
+  const merged = { ...payor.toJSON(), ...fields };
+  const problem = await payorProblem(clientId, { ...merged, name: fields.name, payorCode: fields.payorCode, salesUserId: fields.salesUserId }, payor.id);
+  if (problem) return res.status(400).json({ message: problem });
+  await payor.update(fields);
   return res.json(payor);
 }
 
@@ -175,6 +210,7 @@ async function commitPayorPriceUpload(req, res) {
 }
 
 module.exports = {
+  getNextPayorCode,
   listPayors, createPayor, updatePayor, listPayorTestPrices, setPayorTestPrice,
   downloadPayorPriceTemplate, previewPayorPriceUpload, commitPayorPriceUpload,
 };

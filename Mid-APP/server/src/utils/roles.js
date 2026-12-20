@@ -5,6 +5,8 @@ const ROLES = {
   LAB_USER: 'LAB_USER',
   MANAGER: 'MANAGER',
   MASTER_MANAGER: 'MASTER_MANAGER',
+  // A lab's own sales person - picked as Sales Person on Ref Doctors and Payors.
+  MARKETING: 'MARKETING',
 };
 
 const ALL_ROLES = Object.values(ROLES);
@@ -47,7 +49,7 @@ const BUILTIN_SALES_ROLE_SCREENS = {
 const ALL_SCREEN_KEYS = ['masters', 'payors', 'tickets', 'billing', 'orders', 'lab', 'reports', 'report-branding', 'payor-invoices', 'test-parameters', 'pending-tests', 'doctor-commission', 'barcode-receive', 'order-settings',
   // Test-group workflow step screens (see utils/workflow.js).
   'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval'];
-const CONFIGURABLE_ROLES = [ROLES.FRONT_OFFICE, ROLES.LAB_USER, ROLES.MANAGER, ROLES.MASTER_MANAGER];
+const CONFIGURABLE_ROLES = [ROLES.FRONT_OFFICE, ROLES.LAB_USER, ROLES.MANAGER, ROLES.MASTER_MANAGER, ROLES.MARKETING];
 
 // Built-in fallback used the moment a role has no RoleScreenDefault row yet
 // (e.g. right after this feature ships, before Chief Admin has saved anything).
@@ -57,6 +59,7 @@ const BUILTIN_ROLE_SCREEN_DEFAULTS = {
   LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
   MANAGER: ['wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission', 'order-settings'],
   MASTER_MANAGER: ['masters', 'payors'],
+  MARKETING: [], // Dashboard only until the lab Admin gives it screens
 };
 
 module.exports = {

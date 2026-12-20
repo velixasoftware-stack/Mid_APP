@@ -165,6 +165,7 @@ export const DEFAULT_ROLE_SCREENS = {
   LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
   MANAGER: ['wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
   MASTER_MANAGER: ['masters', 'payors'],
+  MARKETING: [], // a lab's sales person (Sales Person on Ref Doctors / Payors)
 };
 
 /**

@@ -2,18 +2,12 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import SearchSelect from '../../components/SearchSelect';
 import { downloadFile } from '../../utils/download';
-import RefDoctors from './RefDoctors';
-
-function blankPayor() {
-  return { name: '', contactPerson: '', mobile: '', email: '', address: '', billingCycle: 'MONTHLY' };
-}
+import PartyMaster from './PartyMaster';
 
 function PayorMaster() {
   const [tests, setTests] = useState([]);
   const [prices, setPrices] = useState([]);
   const [payors, setPayors] = useState([]);
-  const [payorForm, setPayorForm] = useState(blankPayor());
-  const [payorError, setPayorError] = useState('');
   const [selectedPayorId, setSelectedPayorId] = useState('');
   const [payorPrices, setPayorPrices] = useState([]);
   const [payorPriceForm, setPayorPriceForm] = useState({ testId: '', price: '' });
@@ -48,18 +42,6 @@ function PayorMaster() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPayorId]);
 
-  async function handleCreatePayor(e) {
-    e.preventDefault();
-    setPayorError('');
-    try {
-      await api.post('/masters/payors', payorForm);
-      setPayorForm(blankPayor());
-      loadAll();
-    } catch (err) {
-      setPayorError(err.response?.data?.message || 'Failed to create payor');
-    }
-  }
-
   async function handleSetPayorPrice(e) {
     e.preventDefault();
     await api.put(`/masters/payors/${selectedPayorId}/test-prices`, {
@@ -92,41 +74,8 @@ function PayorMaster() {
 
   return (
     <div>
-      <div className="card">
-        <h3>Payors</h3>
-        <p style={{ fontSize: 13, color: '#64748b' }}>
-          A Payor is a corporate, TPA or insurer billed for its patients' tests on credit, at its own negotiated
-          prices, instead of the patient paying at the counter. Once added here, it shows up as the "Credit"
-          billing type on the Patient &amp; Billing screen, and is invoiced on the cycle chosen below.
-        </p>
-        <form onSubmit={handleCreatePayor} className="form-grid" style={{ alignItems: 'end' }}>
-          <label><span>Payor Name</span><input value={payorForm.name} onChange={(e) => setPayorForm((f) => ({ ...f, name: e.target.value }))} required /></label>
-          <label><span>Contact Person</span><input value={payorForm.contactPerson} onChange={(e) => setPayorForm((f) => ({ ...f, contactPerson: e.target.value }))} /></label>
-          <label><span>Mobile</span><input value={payorForm.mobile} onChange={(e) => setPayorForm((f) => ({ ...f, mobile: e.target.value }))} /></label>
-          <label><span>Email</span><input value={payorForm.email} onChange={(e) => setPayorForm((f) => ({ ...f, email: e.target.value }))} /></label>
-          <label><span>Address</span><input value={payorForm.address} onChange={(e) => setPayorForm((f) => ({ ...f, address: e.target.value }))} /></label>
-          <label><span>Billing Cycle</span>
-            <select value={payorForm.billingCycle} onChange={(e) => setPayorForm((f) => ({ ...f, billingCycle: e.target.value }))}>
-              <option value="MONTHLY">Monthly</option>
-              <option value="WEEKLY">Weekly</option>
-            </select>
-          </label>
-          <button type="submit">Add Payor</button>
-        </form>
-        {payorError && <p className="error-text">{payorError}</p>}
-        <table>
-          <thead><tr><th>Name</th><th>Contact Person</th><th>Mobile</th><th>Email</th><th>Billing Cycle</th></tr></thead>
-          <tbody>
-            {payors.map((p) => (
-              <tr key={p.id}>
-                <td>{p.name}</td><td>{p.contactPerson || '—'}</td><td>{p.mobile || '—'}</td><td>{p.email || '—'}</td>
-                <td>{p.billingCycle === 'WEEKLY' ? 'Weekly' : 'Monthly'}</td>
-              </tr>
-            ))}
-            {payors.length === 0 && <tr><td colSpan={5}>No payors added yet.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      {/* Create / edit payors - the same form as Ref Doctors. */}
+      <PartyMaster kind="payor" onSaved={loadAll} />
 
       <div className="card">
         <h3>Payor Test Pricing</h3>
@@ -236,7 +185,7 @@ export default function Payors() {
         <label className={kind === 'payor' ? 'on' : ''}><input type="radio" name="payorKind" checked={kind === 'payor'} onChange={() => pick('payor')} /> Payor</label>
         <label className={kind === 'doctor' ? 'on' : ''}><input type="radio" name="payorKind" checked={kind === 'doctor'} onChange={() => pick('doctor')} /> Ref Doctor</label>
       </div>
-      {kind === 'payor' ? <PayorMaster /> : <RefDoctors />}
+      {kind === 'payor' ? <PayorMaster /> : <PartyMaster kind="doctor" />}
     </div>
   );
 }

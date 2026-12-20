@@ -102,6 +102,14 @@ async function start() {
     'ALTER TABLE referral_doctor ADD COLUMN IF NOT EXISTS "sendWhatsApp" BOOLEAN NOT NULL DEFAULT false',
     'ALTER TABLE referral_doctor ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT true',
     'CREATE UNIQUE INDEX IF NOT EXISTS referral_doctor_client_code ON referral_doctor ("clientId", "doctorCode") WHERE "doctorCode" IS NOT NULL',
+    'ALTER TABLE referral_doctor ADD COLUMN IF NOT EXISTS "salesUserId" INTEGER',
+    // Payor master: same fields as a Ref Doctor
+    'ALTER TABLE payor ADD COLUMN IF NOT EXISTS "payorCode" VARCHAR(30)',
+    'ALTER TABLE payor ADD COLUMN IF NOT EXISTS whatsapp VARCHAR(20)',
+    'ALTER TABLE payor ADD COLUMN IF NOT EXISTS "sendEmail" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE payor ADD COLUMN IF NOT EXISTS "sendWhatsApp" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE payor ADD COLUMN IF NOT EXISTS "salesUserId" INTEGER',
+    'CREATE UNIQUE INDEX IF NOT EXISTS payor_client_code ON payor ("clientId", "payorCode") WHERE "payorCode" IS NOT NULL',
     // Accreditation logo fixed on each report at release (NABL etc.).
     'ALTER TABLE report ADD COLUMN IF NOT EXISTS "accreditationLogoName" VARCHAR(255)',
     'ALTER TABLE report ADD COLUMN IF NOT EXISTS "accreditationLogoPath" VARCHAR(255)',

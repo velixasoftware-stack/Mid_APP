@@ -36,6 +36,7 @@ router.post('/packages/upload/commit', packageCtrl.commitUpload);
 // Payors (third parties billed monthly - corporate/TPA/insurer) and their
 // negotiated per-test prices
 router.get('/payors', payorCtrl.listPayors);
+router.get('/payors/next-code', payorCtrl.getNextPayorCode);
 router.post('/payors', payorCtrl.createPayor);
 router.put('/payors/:id', payorCtrl.updatePayor);
 router.get('/payors/:id/test-prices', payorCtrl.listPayorTestPrices);

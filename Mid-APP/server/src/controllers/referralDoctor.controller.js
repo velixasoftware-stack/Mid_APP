@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { ReferralDoctor } = require('../models');
+const { listSalesPeople, salesPersonProblem } = require('../utils/salesPeople');
 
 const FIELDS = ['name', 'doctorCode', 'qualification', 'hospital', 'mobile', 'email', 'whatsapp', 'address'];
 const PHONE = /^[0-9+\-\s]{6,20}$/;
@@ -41,6 +42,7 @@ function doctorFields(body) {
   if (fields.whatsapp && !PHONE.test(fields.whatsapp)) return { error: 'Enter a valid WhatsApp number' };
   if (fields.email && !EMAIL.test(fields.email)) return { error: 'Enter a valid email ID' };
   for (const k of ['sendEmail', 'sendWhatsApp', 'active']) if (body[k] !== undefined) fields[k] = !!body[k];
+  if (body.salesUserId !== undefined) fields.salesUserId = body.salesUserId === '' || body.salesUserId == null ? null : Number(body.salesUserId);
   return { fields };
 }
 
@@ -65,7 +67,7 @@ async function createDoctor(req, res) {
   if (error) return res.status(400).json({ message: error });
   if (!fields.name) return res.status(400).json({ message: 'Doctor name is required' });
   if (!fields.doctorCode) fields.doctorCode = await nextDoctorCode(clientId);
-  const problem = sendingProblem(fields) || await clash(clientId, fields);
+  const problem = sendingProblem(fields) || await salesPersonProblem(clientId, fields.salesUserId) || await clash(clientId, fields);
   if (problem) return res.status(400).json({ message: problem });
   const doctor = await ReferralDoctor.create({ clientId, ...fields, lastUsedAt: new Date() });
   return res.status(201).json(doctor);
@@ -79,7 +81,7 @@ async function updateDoctor(req, res) {
   const { fields, error } = doctorFields(req.body);
   if (error) return res.status(400).json({ message: error });
   if ('doctorCode' in fields && !fields.doctorCode) fields.doctorCode = doctor.doctorCode || await nextDoctorCode(clientId);
-  const problem = sendingProblem({ ...doctor.toJSON(), ...fields }) || await clash(clientId, fields, doctor.id);
+  const problem = sendingProblem({ ...doctor.toJSON(), ...fields }) || await salesPersonProblem(clientId, fields.salesUserId) || await clash(clientId, fields, doctor.id);
   if (problem) return res.status(400).json({ message: problem });
   await doctor.update(fields);
   return res.json(doctor);
@@ -100,6 +102,12 @@ async function findOrCreateDoctor(clientId, name) {
   return doctor;
 }
 
+// GET /api/doctors/sales-persons - the lab's users with the Marketing role.
+async function getSalesPeople(req, res) {
+  return res.json(await listSalesPeople(req.user.clientId));
+}
+
 module.exports = {
+  getSalesPeople,
   listDoctors, getNextCode, createDoctor, updateDoctor, findOrCreateDoctor,
 };
