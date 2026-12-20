@@ -23,6 +23,8 @@ export default function Orders() {
   const { auth } = useAuth();
   // Changing the settings needs the 'order-settings' screen (ADMIN always has it).
   const canConfigure = !!auth?.user?.isAdmin || (auth?.user?.screens || []).includes('order-settings');
+  // Each Edit Order action is its own permission (Roles & Screens).
+  const can = (key) => !!auth?.user?.isAdmin || (auth?.user?.screens || []).includes(key);
   const [auditBillId, setAuditBillId] = useState(null); // order whose audit trail is open
   const [settings, setSettings] = useState(null); // { allowBillCancellationRefund, refundAllowedDays, allowPostBillingDiscount, postDiscountAllowedDays }
   const [settingsForm, setSettingsForm] = useState({ refundAllowedDays: '0', postDiscountAllowedDays: '0', defaultGstPercent: '0' });
@@ -264,21 +266,23 @@ export default function Orders() {
                 </td>
                 <td>
                   <div className="order-actions">
-                  <button className="icon-btn" title="Edit" aria-label="Edit" onClick={() => navigate(`/app/orders/${b.id}/edit`)}>
-                    <Icon name="edit" size={15} />
-                  </button>
+                  {can('order-edit') && (
+                    <button className="icon-btn" title="Edit" aria-label="Edit" onClick={() => navigate(`/app/orders/${b.id}/edit`)}>
+                      <Icon name="edit" size={15} />
+                    </button>
+                  )}
                   <button className="icon-btn" title="Print Bill" aria-label="Print Bill" onClick={() => navigate(`/app/billing/print/${b.id}`)}>
                     <Icon name="print" size={15} />
                   </button>
                   <button className="icon-btn" title="Print Report" aria-label="Print Report" disabled={!anyReleased} onClick={() => navigate(`/app/report/${b.id}`)}>
                     <Icon name="reports" size={15} />
                   </button>
-                  {settings?.allowBillCancellationRefund && (
+                  {settings?.allowBillCancellationRefund && can('order-refund') && (
                     <button className="icon-btn" title="Cancel / Refund" aria-label="Cancel / Refund" onClick={() => openRefundModal(b)}>
                       <Icon name="refund" size={15} />
                     </button>
                   )}
-                  {settings?.allowPostBillingDiscount && Number(b.paidAmount) > 0 && (
+                  {settings?.allowPostBillingDiscount && can('order-post-discount') && Number(b.paidAmount) > 0 && (
                     <button className="icon-btn" title="Discount" aria-label="Discount" onClick={() => openDiscountModal(b)}>
                       <Icon name="percent" size={15} />
                     </button>

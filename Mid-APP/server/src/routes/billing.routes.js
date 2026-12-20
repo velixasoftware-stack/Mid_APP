@@ -21,11 +21,12 @@ router.post('/bills', requireScreen('billing'), billingCtrl.createBill);
 router.get('/bills', requireScreen('billing', 'orders'), billingCtrl.listBills);
 router.get('/bills/:id', requireScreen('billing', 'orders'), billingCtrl.getBill);
 router.get('/bills/:id/audit', requireScreen('billing', 'orders'), billingCtrl.getBillAudit);
-router.put('/bills/:billId/items/:itemId/cancel', requireScreen('billing', 'orders'), billingCtrl.cancelBillItem);
-router.post('/bills/:billId/items', requireScreen('billing', 'orders'), billingCtrl.addBillItem);
-router.put('/bills/:billId/discount', requireScreen('billing', 'orders'), billingCtrl.applyPostBillingDiscount);
-router.put('/bills/:billId/discounts/:discountId/cancel', requireScreen('billing', 'orders'), billingCtrl.cancelPostBillingDiscount);
-router.post('/bills/:billId/due-payments', requireScreen('billing', 'orders'), billingCtrl.recordDuePayment);
+// Edit Order actions - each needs its own permission (Roles & Screens); ADMIN always has them.
+router.put('/bills/:billId/items/:itemId/cancel', requireScreen('billing', 'orders'), requireScreen('order-refund'), billingCtrl.cancelBillItem);
+router.post('/bills/:billId/items', requireScreen('billing', 'orders'), requireScreen('order-add-tests'), billingCtrl.addBillItem);
+router.put('/bills/:billId/discount', requireScreen('billing', 'orders'), requireScreen('order-post-discount'), billingCtrl.applyPostBillingDiscount);
+router.put('/bills/:billId/discounts/:discountId/cancel', requireScreen('billing', 'orders'), requireScreen('order-post-discount'), billingCtrl.cancelPostBillingDiscount);
+router.post('/bills/:billId/due-payments', requireScreen('billing', 'orders'), requireScreen('order-due-collection'), billingCtrl.recordDuePayment);
 router.post('/bills/:billId/share', requireScreen('billing', 'orders'), billingCtrl.shareBill);
 
 module.exports = router;

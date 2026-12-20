@@ -100,7 +100,7 @@ export default function App() {
         <Route path="tickets" element={<Tickets />} />
         <Route path="billing" element={<ProtectedRoute type="CLIENT_USER" screens={['billing']}><FrontDesk /></ProtectedRoute>} />
         <Route path="orders" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><Orders /></ProtectedRoute>} />
-        <Route path="orders/:billId/edit" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><EditOrder /></ProtectedRoute>} />
+        <Route path="orders/:billId/edit" element={<ProtectedRoute type="CLIENT_USER" screens={['order-edit']}><EditOrder /></ProtectedRoute>} />
         <Route path="billing/print/:billId" element={<ProtectedRoute type="CLIENT_USER" screens={['orders','billing']}><BillPrint /></ProtectedRoute>} />
         <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval']}><Laboratory /></ProtectedRoute>} />
         <Route path="barcode-receive" element={<ProtectedRoute type="CLIENT_USER" screens={['barcode-receive','lab']}><BarcodeReceive /></ProtectedRoute>} />

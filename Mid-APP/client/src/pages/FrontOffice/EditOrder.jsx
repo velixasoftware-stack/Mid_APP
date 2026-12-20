@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import api from '../../api/client';
+import { useAuth } from '../../context/AuthContext';
 import PatientTitleSelect from '../../components/PatientTitleSelect';
 import { patientLabel } from '../../utils/format';
 
@@ -11,6 +12,9 @@ const money = (n) => Number(n || 0).toFixed(2);
 // test, cancel a test (with refund), and record a payment against whatever
 // is still due - the three actions #8/#9/#10/#13 all boiled down to.
 export default function EditOrder() {
+  // Each Edit Order action is its own permission (Roles & Screens).
+  const { auth } = useAuth();
+  const can = (key) => !!auth?.user?.isAdmin || (auth?.user?.screens || []).includes(key);
   const { billId } = useParams();
   const [bill, setBill] = useState(null);
   const [prices, setPrices] = useState([]);
@@ -187,9 +191,11 @@ export default function EditOrder() {
             <span>Patient</span>
             <span>
               {patientLabel(bill.Patient)} ({bill.Patient?.umr})
-              <button type="button" className="secondary" style={{ marginLeft: 10, padding: '2px 10px', fontSize: 12 }} onClick={openPatientEdit}>
-                Edit
-              </button>
+              {can('order-edit-patient') && (
+                <button type="button" className="secondary" style={{ marginLeft: 10, padding: '2px 10px', fontSize: 12 }} onClick={openPatientEdit}>
+                  Edit
+                </button>
+              )}
             </span>
           </div>
           {/* Once tests are cancelled, Total/Discount show only the remaining
@@ -255,7 +261,7 @@ export default function EditOrder() {
                   <td><span className={`badge ${item.status === 'CANCELLED' ? 'CANCELLED' : 'PAID'}`}>{item.status}</span></td>
                   <td>{refunded > 0 ? `₹${refunded.toFixed(2)}` : '—'}</td>
                   <td>
-                    {item.status === 'ACTIVE' && item.Sample?.status !== 'RELEASED' && (
+                    {item.status === 'ACTIVE' && item.Sample?.status !== 'RELEASED' && can('order-refund') && (
                       <button type="button" className="secondary" onClick={() => openCancel(item)}>Cancel</button>
                     )}
                   </td>
@@ -266,6 +272,7 @@ export default function EditOrder() {
         </table>
       </div>
 
+      {can('order-add-tests') && (
       <div className="card">
         <h3>Add Test</h3>
         <input
@@ -287,8 +294,9 @@ export default function EditOrder() {
           Adding a test adds its price to this bill's due amount - collect it below once paid.
         </p>
       </div>
+      )}
 
-      {Number(bill.dueAmount) > 0 && (
+      {Number(bill.dueAmount) > 0 && can('order-due-collection') && (
         <div className="card">
           <h3>Record Due Payment</h3>
           <form onSubmit={handleRecordDue} className="form-grid" style={{ alignItems: 'end' }}>
@@ -313,7 +321,7 @@ export default function EditOrder() {
         </div>
       )}
 
-      {settings?.allowPostBillingDiscount && (Number(bill.paidAmount) > 0 || Number(bill.dueAmount) > 0) && (
+      {settings?.allowPostBillingDiscount && can('order-post-discount') && (Number(bill.paidAmount) > 0 || Number(bill.dueAmount) > 0) && (
         <div className="card">
           <h3>Give a Discount</h3>
           <p style={{ fontSize: 12, color: '#64748b', marginTop: -6 }}>

@@ -34,6 +34,13 @@ export const SCREEN_CATALOG = [
   { key: 'tickets', to: '/app/tickets', label: 'Tickets', icon: 'tickets', group: 'General' },
   // Not a menu item: lets a role change the Orders screen's settings.
   { key: 'order-settings', label: 'Order Settings', group: 'Manager', nav: false },
+  // Orders > Edit: each action its own permission (not menu items).
+  { key: 'order-edit', label: 'Edit Order', group: 'Front Office', nav: false },
+  { key: 'order-add-tests', label: 'Edit Order: Add Tests', group: 'Front Office', nav: false },
+  { key: 'order-edit-patient', label: 'Edit Order: Change Patient Details', group: 'Front Office', nav: false },
+  { key: 'order-due-collection', label: 'Edit Order: Due Collection', group: 'Front Office', nav: false },
+  { key: 'order-refund', label: 'Edit Order: Cancel Test / Refund', group: 'Front Office', nav: false },
+  { key: 'order-post-discount', label: 'Edit Order: Post-billing Discount', group: 'Front Office', nav: false },
 ];
 
 // Extra menu items that ride on a screen above (same key) or are ADMIN only.
@@ -161,9 +168,9 @@ const SearchGlyph = () => (
 
 // The built-in roles' default screens (the server's own copy decides access).
 export const DEFAULT_ROLE_SCREENS = {
-  FRONT_OFFICE: ['billing', 'orders', 'pending-tests'],
+  FRONT_OFFICE: ['billing', 'orders', 'pending-tests', 'order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection'],
   LAB_USER: ['lab', 'pending-tests', 'barcode-receive', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry'],
-  MANAGER: ['wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
+  MANAGER: ['order-edit', 'order-add-tests', 'order-edit-patient', 'order-due-collection', 'order-refund', 'order-post-discount', 'wf-quality-review', 'wf-doctor-approval', 'reports', 'tickets', 'report-branding', 'payor-invoices', 'test-parameters', 'orders', 'pending-tests', 'doctor-commission'],
   MASTER_MANAGER: ['masters', 'payors'],
   MARKETING: [], // a lab's sales person (Sales Person on Ref Doctors / Payors)
 };
