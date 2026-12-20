@@ -402,6 +402,10 @@ const TestMaster = sequelize.define('TestMaster', {
   // reduced in viral") - set once here at Test Master, not per-result.
   // Printed on the report below this test's results whenever non-empty.
   interpretation: { type: DataTypes.TEXT },
+  // What kind of test it is (Test Master tick boxes).
+  isHistopathology: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  isRadiology: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  isCulture: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   active: { type: DataTypes.BOOLEAN, defaultValue: true },
   ...AUDIT_FIELDS,
 }, { tableName: 'test_master', indexes: [{ unique: true, fields: ['clientId', 'testCode'] }] });

@@ -17,7 +17,13 @@ const AGE_UNIT_ABBR = { Years: 'y', Months: 'm', Days: 'd' };
 const emptyRangeRow = () => ({ gender: 'All', ageMin: '', ageMax: '', ageUnit: 'Years', ageMaxUnit: 'Years', normalRangeLow: '', normalRangeHigh: '', rangeText: '' });
 // A range row counts once it has a range or its own printed text (e.g. "Negative").
 const rowFilled = (r) => !!(r.normalRangeLow || r.normalRangeHigh || r.rangeText?.trim());
-const blankTestForm = () => ({ testCode: '', testName: '', category: '', sampleType: '', testType: '', interpretation: '' });
+const blankTestForm = () => ({ testCode: '', testName: '', category: '', sampleType: '', testType: '', interpretation: '', isHistopathology: false, isRadiology: false, isCulture: false });
+// Test Master tick boxes: what kind of test it is.
+const KIND_FLAGS = [
+  ['isHistopathology', 'Is Histopathology'],
+  ['isRadiology', 'Is Radiology'],
+  ['isCulture', 'Is Culture'],
+];
 const blankParamForm = () => ({ sequence: '', parameterName: '', unit: '', method: '', isInterpretation: false, ...blankRangeTexts() });
 // Narrower than the app-wide .form-grid default (minmax 200px) so Gender/Age/Unit/Range fields
 // wrap two-three to a row instead of stacking one-per-row on a narrow/mobile screen.
@@ -224,6 +230,7 @@ export default function Masters({ base = '/masters', central = false }) {
     setTestForm({
       testCode: test.testCode, testName: test.testName,
       category: test.category || '', sampleType: test.sampleType || '', testType: test.testType || 'REGULAR', interpretation: test.interpretation || '',
+      isHistopathology: !!test.isHistopathology, isRadiology: !!test.isRadiology, isCulture: !!test.isCulture,
     });
     setShowTestModal(true);
   }
@@ -540,6 +547,7 @@ This cannot be undone.`)) return;
                   </h2>
                   <p className="meta">
                     <span className="test-code">{selectedTest.testCode}</span> · {selectedTest.category || 'Uncategorized'} · {selectedTest.sampleType || 'Sample type not set'} · {TEST_TYPE_LABEL[selectedTest.testType] || 'Regular'} ·{' '}
+                    {KIND_FLAGS.filter(([k]) => selectedTest[k]).map(([k, label]) => <span key={k} className="tm-kind-tag">{label.replace('Is ', '')}</span>)}{' '}
                     {(selectedTest.ParameterMasters || []).length} parameter(s) configured
                   </p>
                 </div>
@@ -659,6 +667,14 @@ This cannot be undone.`)) return;
                   {TEST_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>
               </label>
+              <div className="tm-kinds">
+                {KIND_FLAGS.map(([key, label]) => (
+                  <label key={key} className="tm-kind">
+                    <input type="checkbox" checked={!!testForm[key]} onChange={(e) => setTestForm((f) => ({ ...f, [key]: e.target.checked }))} />
+                    {label}
+                  </label>
+                ))}
+              </div>
               <label><span>Interpretation (optional — same note on every report for this test)</span>
                 <textarea
                   rows={4}

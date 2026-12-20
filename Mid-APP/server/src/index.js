@@ -228,6 +228,10 @@ async function start() {
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedBy" VARCHAR(255)',
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "barcodePrefix" VARCHAR(3)',
     'CREATE UNIQUE INDEX IF NOT EXISTS client_barcode_prefix ON client ("barcodePrefix")',
+    // Test Master tick boxes: Is Histopathology / Is Radiology / Is Culture.
+    'ALTER TABLE test_master ADD COLUMN IF NOT EXISTS "isHistopathology" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE test_master ADD COLUMN IF NOT EXISTS "isRadiology" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE test_master ADD COLUMN IF NOT EXISTS "isCulture" BOOLEAN NOT NULL DEFAULT false',
     // Sample Send (bunches of samples sent to the processing location).
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sampleBatchId" INTEGER',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMPTZ',

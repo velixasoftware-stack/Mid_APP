@@ -185,6 +185,17 @@ async function generateTestCode(clientId) {
   return code;
 }
 
+// The Test Master tick boxes (Is Histopathology / Is Radiology / Is Culture) sent in a body.
+const KIND_FLAGS = ['isHistopathology', 'isRadiology', 'isCulture'];
+function kindFlags(body, current = null) {
+  const out = {};
+  for (const k of KIND_FLAGS) {
+    if (typeof body[k] === 'boolean') out[k] = body[k];
+    else if (!current) out[k] = false;
+  }
+  return out;
+}
+
 // POST /api/masters/tests
 async function createTest(req, res) {
   const { testName, category, sampleType, interpretation, parameters } = req.body;
@@ -216,7 +227,7 @@ async function createTest(req, res) {
   const existing = await TestMaster.findOne({ where: { clientId: ownerId, testCode } });
   if (existing) return res.status(409).json({ message: 'Test Code already exists' });
 
-  const test = await TestMaster.create({ clientId: ownerId, testCode, testName, category: groupName, sampleType, testType: testType || 'REGULAR', interpretation });
+  const test = await TestMaster.create({ clientId: ownerId, testCode, testName, category: groupName, sampleType, testType: testType || 'REGULAR', interpretation, ...kindFlags(req.body) });
   if (hasPrice && ownerId) {
     await ClientTestPrice.create({ clientId: ownerId, testId: test.id, price: Number(clientPrice) });
   }
@@ -353,6 +364,7 @@ async function updateTest(req, res) {
     sampleType: sampleType !== undefined ? sampleType : test.sampleType,
     testType: testType ?? test.testType,
     interpretation: interpretation !== undefined ? interpretation : test.interpretation,
+    ...kindFlags(req.body, test),
     active: active ?? test.active,
   });
   return res.json(test);
@@ -1366,6 +1378,7 @@ async function copyCentralTests(clientId, testIds) {
     const test = await TestMaster.create({
       clientId, testCode: codeTaken ? await generateTestCode(clientId) : src.testCode, testName: src.testName, category,
       sampleType: src.sampleType, testType: src.testType || 'REGULAR', interpretation: src.interpretation,
+      isHistopathology: !!src.isHistopathology, isRadiology: !!src.isRadiology, isCulture: !!src.isCulture,
     });
     const params = sortParameters([...(src.ParameterMasters || []), ...(src.AssignedParameters || [])]);
     for (const p of params) {
