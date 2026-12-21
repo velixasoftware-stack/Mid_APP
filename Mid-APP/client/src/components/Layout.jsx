@@ -27,13 +27,15 @@ export const SCREEN_CATALOG = [
   { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL', nav: false },
   { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Tests', icon: 'clock', group: 'Laboratory' },
   // Radiology module (tests with Test Master "Is Radiology") - shown for labs that have such tests.
-  { key: 'rad-prep', to: '/app/radiology/preparation', label: 'Patient Preparation', icon: 'check', group: 'Radiology', radiology: true },
-  { key: 'rad-acquisition', to: '/app/radiology/acquisition', label: 'Image Acquisition', icon: 'lab', group: 'Radiology', radiology: true },
-  { key: 'rad-reporting', to: '/app/radiology/reporting', label: 'Radiologist Reporting', icon: 'edit', group: 'Radiology', radiology: true },
-  { key: 'rad-approval', to: '/app/radiology/authentication', label: 'Report Authentication', icon: 'reports', group: 'Radiology', radiology: true },
-  { key: 'rad-queue', to: '/app/radiology/token-queue', label: 'Token Queue', icon: 'team', group: 'Radiology', radiology: true },
+  { key: 'rad-prep', to: '/app/radiology/preparation', label: 'Patient Preparation', icon: 'check', group: 'Radiology', radiology: true, nav: false },
+  { key: 'rad-acquisition', to: '/app/radiology/acquisition', label: 'Image Acquisition', icon: 'lab', group: 'Radiology', radiology: true, nav: false },
+  { key: 'rad-reporting', to: '/app/radiology/reporting', label: 'Radiologist Reporting', icon: 'edit', group: 'Radiology', radiology: true, nav: false },
+  { key: 'rad-approval', to: '/app/radiology/authentication', label: 'Report Authentication', icon: 'reports', group: 'Radiology', radiology: true, nav: false },
+  { key: 'rad-queue', to: '/app/radiology/token-queue', label: 'Token Queue', icon: 'team', group: 'Radiology', radiology: true, nav: false },
   { key: 'rad-display', to: '/app/radiology/display', label: 'Token Display (TV)', icon: 'home', group: 'Radiology', radiology: true },
+  { key: 'rad-patients', to: '/app/radiology/patients', label: 'Radiology Patients', icon: 'user', group: 'Radiology', radiology: true, nav: false },
   { key: 'rad-setup', to: '/app/radiology/setup', label: 'Radiology Setup', icon: 'masters', group: 'Radiology', radiology: true },
+  { key: 'rad-revoke', label: 'Radiology: Revoke Report', group: 'Radiology', nav: false, radiology: true },
   { key: 'reports', to: '/app/reports', label: 'Reports', icon: 'reports', group: 'Manager' },
   { key: 'report-branding', to: '/app/report-branding', label: 'Report Branding', icon: 'branding', group: 'Manager' },
   { key: 'payor-invoices', to: '/app/payor-invoices', label: 'Payor Invoices', icon: 'invoice', group: 'Manager' },
@@ -57,6 +59,8 @@ export const SCREEN_CATALOG = [
 
 // Extra menu items that ride on a screen above (same key) or are ADMIN only.
 const EXTRA_NAV = [
+  // Radiology's step screens are tabs inside one Radiology page (like Laboratory), so any of them opens it.
+  { key: 'radiology', to: '/app/radiology', label: 'Radiology Worklist', icon: 'lab', group: 'Radiology', radiology: true, before: 'rad-display', anyOf: ['rad-patients', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue'] },
   { key: 'masters', to: '/app/test-master', label: 'Test Master', icon: 'masters', group: 'Admin' },
   { key: 'masters', to: '/app/patient-titles', label: 'Patient Titles', icon: 'user', group: 'Admin' },
   { key: 'masters', to: '/app/test-removal', label: 'Test Removal', icon: 'close', group: 'Admin' },
@@ -202,7 +206,13 @@ export const DEFAULT_ROLE_SCREENS = {
 export function getNavLinks(user) {
   const isAdmin = !!user?.isAdmin;
   const mine = new Set(user?.screens || []);
-  return [...SCREEN_CATALOG, ...EXTRA_NAV]
+  // An extra item with before: sits just above that screen in the menu.
+  const all = [...SCREEN_CATALOG];
+  for (const x of EXTRA_NAV) {
+    const at = x.before ? all.findIndex((s) => s.key === x.before) : -1;
+    if (at >= 0) all.splice(at, 0, x); else all.push(x);
+  }
+  return all
     .filter((s) => s.nav !== false)
     .filter((s) => (s.adminOnly ? isAdmin : isAdmin || mine.has(s.key) || (s.anyOf || []).some((k) => mine.has(k))));
 }

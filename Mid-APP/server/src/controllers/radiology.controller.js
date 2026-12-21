@@ -345,6 +345,57 @@ async function sendBack(req, res) {
   return res.json({ message: 'Sent back to Reporting' });
 }
 
+// ---------------- Radiology Patients (all exams) & revoke ----------------
+
+// GET /api/radiology/patients?from=&to=&show=ALL|PENDING|COMPLETED - every exam in the slot-date range (default today).
+async function listPatients(req, res) {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  const from = day.test(String(req.query.from || '')) ? req.query.from : istToday();
+  const to = day.test(String(req.query.to || '')) ? req.query.to : from;
+  if (to < from) return res.status(400).json({ message: 'The To date is before the From date' });
+  if ((new Date(to) - new Date(from)) / 86400000 > 92) return res.status(400).json({ message: 'Choose up to 3 months at a time' });
+  const where = { clientId: req.user.clientId, slotDate: { [Op.between]: [from, to] } };
+  const L = workLocationId(req);
+  if (L) where.locationId = L;
+  const show = String(req.query.show || 'ALL').toUpperCase();
+  if (show === 'PENDING') where.status = ['SCHEDULED', 'PREPARED', 'ACQUIRED', 'VERIFIED'];
+  if (show === 'COMPLETED') where.status = 'APPROVED';
+  const orders = await RadiologyOrder.findAll({ where, include: orderInclude, order: [['slotDate', 'DESC'], ['tokenNo', 'ASC'], ['id', 'ASC']] });
+  const names = await locationNames(req.user.clientId);
+  const rows = orders.filter(live).map((o) => ({
+    ...row(o, names),
+    revokedHistory: o.report?.revoked || [],
+    canRevokeUntil: o.status === 'APPROVED' && o.approvedAt ? new Date(new Date(o.approvedAt).getTime() + REVOKE_WINDOW_DAYS * 86400000) : null,
+  }));
+  return res.json({ from, to, rows });
+}
+
+// A published report can be revoked for this many days (same as lab reports).
+const REVOKE_WINDOW_DAYS = 5;
+
+// POST /api/radiology/orders/:id/revoke  { reason } - a published report back to
+// Report Authentication to be corrected and published again.
+async function revoke(req, res) {
+  const o = await findOrder(req, req.params.id);
+  if (!o) return res.status(404).json({ message: 'Exam not found' });
+  const reason = clip(req.body.reason, 500);
+  if (!reason) return res.status(400).json({ message: 'A reason is required to revoke a published report' });
+  if (o.status !== 'APPROVED') return res.status(400).json({ message: 'Only a published report can be revoked' });
+  if (o.approvedAt && Date.now() - new Date(o.approvedAt).getTime() > REVOKE_WINDOW_DAYS * 86400000) {
+    return res.status(400).json({ message: `A report can only be revoked within ${REVOKE_WINDOW_DAYS} days of publishing` });
+  }
+  const now = new Date();
+  const actor = getCurrentActor();
+  const entry = { at: now, by: actor, reason, approvedAt: o.approvedAt, approvedBy: o.approvedBy };
+  await o.update({
+    status: 'VERIFIED', approvedAt: null, approvedBy: null,
+    report: { ...(o.report || {}), revoked: [...(o.report?.revoked || []), entry] },
+  });
+  await Sample.update({ status: 'VERIFIED' }, { where: { id: o.sampleId } });
+  await Report.update({ status: 'REVOKED', revokedAt: now, revokedReason: reason, revokedBy: actor }, { where: { sampleId: o.sampleId } });
+  return res.json({ message: `Report revoked - token ${o.tokenNo} is back in Report Authentication` });
+}
+
 // ---------------- Report templates ----------------
 
 function templateJson(t) {
@@ -482,6 +533,7 @@ async function queueAction(req, res) {
 }
 
 module.exports = {
+  listPatients, revoke,
   listTemplates, saveTemplate, deleteTemplate, uploadImage,
   listModalities, saveModality, getSlots, listOrders, getOrder, prepare, acquire, saveReport, approve, sendBack, getQueue, callNext, queueAction,
 };

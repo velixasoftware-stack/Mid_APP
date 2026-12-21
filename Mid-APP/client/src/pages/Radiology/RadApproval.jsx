@@ -78,6 +78,10 @@ export default function RadApproval() {
           {!detail && <p className="cell-sub">Select a report on the left{show === 'TODO' ? ', or tick several and publish them together' : ''}.</p>}
           {detail && (
             <>
+              {detail.status === 'VERIFIED' && detail.report?.revoked?.length > 0 && (() => {
+                const last = detail.report.revoked[detail.report.revoked.length - 1];
+                return <div className="rad-revoked-note"><b>Revoked</b> {when(last.at)} by {who(last.by)} - {last.reason}. Correct it and publish again, or send it back to the radiologist.</div>;
+              })()}
               <div className="rad-preview-head">
                 <h4 className="rad-sec" style={{ margin: 0 }}>Report Preview</h4>
                 <span style={{ display: 'flex', gap: 6 }}>

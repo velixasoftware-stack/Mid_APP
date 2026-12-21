@@ -36,9 +36,12 @@ export default function TokenDisplay() {
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 4000);
+    // Refreshes only while this tab is on screen (a hidden tab sends no requests).
+    const t = setInterval(() => { if (!document.hidden) load(); }, 4000);
+    const onShow = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', onShow);
     const c = setInterval(() => setNow(new Date()), 1000);
-    return () => { clearInterval(t); clearInterval(c); };
+    return () => { clearInterval(t); clearInterval(c); document.removeEventListener('visibilitychange', onShow); };
   }, [load]);
 
   const full = () => {

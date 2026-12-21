@@ -3,6 +3,8 @@ import api from '../../api/client';
 import { RadWorklist, PatientStrip, useRadOrders, who, when } from './common';
 
 const STEPS = ['Patient verified', 'Positioning', 'Scan completed', 'Images / films given'];
+// These two must be ticked before the acquisition can be completed.
+const REQUIRED = ['Patient verified', 'Scan completed'];
 
 /**
  * 5. Image Acquisition (modality worklist): today's exams - Ready (prepared)
@@ -61,7 +63,7 @@ export default function RadAcquisition() {
                     {STEPS.map((s) => (
                       <label key={s} className={checks[s] ? 'done' : ''}>
                         <input type="checkbox" checked={!!checks[s]} onChange={(e) => setChecks((c) => ({ ...c, [s]: e.target.checked }))} />
-                        <span className="dot">{checks[s] ? '✓' : ''}</span>{s}
+                        <span className="dot">{checks[s] ? '✓' : ''}</span>{s}{REQUIRED.includes(s) && <span className="rad-req" title="Required"> *</span>}
                       </label>
                     ))}
                   </div>
@@ -83,8 +85,11 @@ export default function RadAcquisition() {
                 <textarea rows={4} placeholder="Technician notes (contrast given, views taken, remarks for the radiologist…)" value={notes} onChange={(e) => setNotes(e.target.value)} style={{ width: '100%' }} />
               )}
               {msg && <p className={msg.ok ? 'rad-ok' : 'error-text'}>{msg.text}</p>}
+              {REQUIRED.some((r) => !checks[r]) && (
+                <p className="rad-warn">Tick {REQUIRED.filter((r) => !checks[r]).join(' and ')} to complete the acquisition.</p>
+              )}
               <div className="rad-actions">
-                <button type="button" className="rad-green" disabled={busy || !checks['Patient verified'] || !checks['Scan completed']} onClick={complete}>✓ Complete Acquisition</button>
+                <button type="button" className="rad-green" disabled={busy || REQUIRED.some((r) => !checks[r])} title={REQUIRED.some((r) => !checks[r]) ? 'Tick Patient verified and Scan completed first' : undefined} onClick={complete}>✓ Complete Acquisition</button>
               </div>
             </>
           )}

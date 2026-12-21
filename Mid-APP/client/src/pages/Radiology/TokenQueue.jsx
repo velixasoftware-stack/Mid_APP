@@ -19,8 +19,11 @@ export default function TokenQueue() {
   const load = useCallback(() => api.get('/radiology/queue').then((r) => setData(r.data)).catch(() => {}), []);
   useEffect(() => {
     load();
-    const t = setInterval(load, 8000);
-    return () => clearInterval(t);
+    // Refreshes only while this tab is on screen (a hidden tab sends no requests).
+    const t = setInterval(() => { if (!document.hidden) load(); }, 8000);
+    const onShow = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', onShow); };
   }, [load]);
 
   async function act(fn) {

@@ -5,7 +5,7 @@ const { requireActiveSubscription } = require('../middleware/subscription.middle
 const c = require('../controllers/radiology.controller');
 
 // Radiology module (radiology tests: Test Master "Is Radiology").
-const ANY = ['rad-setup', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue', 'rad-display'];
+const ANY = ['rad-setup', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue', 'rad-display', 'rad-patients'];
 const { radiologyOn } = require('../utils/radiology');
 
 router.use(authenticate, requireActiveSubscription);
@@ -22,6 +22,8 @@ router.get('/modalities', requireScreen(...ANY), c.listModalities);
 router.put('/modalities', requireScreen('rad-setup'), c.saveModality);
 
 router.get('/orders', requireScreen(...ANY), c.listOrders);
+router.get('/patients', requireScreen('rad-patients'), c.listPatients);
+router.post('/orders/:id/revoke', requireScreen('rad-revoke'), c.revoke);
 router.get('/orders/:id', requireScreen(...ANY), c.getOrder);
 router.post('/orders/:id/prepare', requireScreen('rad-prep'), c.prepare);
 router.post('/orders/:id/acquire', requireScreen('rad-acquisition'), c.acquire);

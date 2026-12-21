@@ -48,13 +48,9 @@ import PayorInvoices from './pages/Manager/PayorInvoices';
 import DoctorCommission from './pages/Manager/DoctorCommission';
 import BarcodeReceive from './pages/Lab/BarcodeReceive';
 import SampleSend from './pages/Lab/SampleSend';
-import RadPrep from './pages/Radiology/RadPrep';
-import RadAcquisition from './pages/Radiology/RadAcquisition';
-import RadReporting from './pages/Radiology/RadReporting';
-import RadApproval from './pages/Radiology/RadApproval';
-import TokenQueue from './pages/Radiology/TokenQueue';
 import TokenDisplay from './pages/Radiology/TokenDisplay';
 import RadSetup from './pages/Radiology/RadSetup';
+import Radiology from './pages/Radiology/Radiology';
 import PayorInvoiceView from './pages/Manager/PayorInvoiceView';
 import TestParameters from './pages/Manager/TestParameters';
 
@@ -113,11 +109,9 @@ export default function App() {
         <Route path="lab" element={<ProtectedRoute type="CLIENT_USER" screens={['lab', 'barcode-receive', 'sample-send', 'wf-collection', 'wf-accession', 'wf-grossing', 'wf-result-entry', 'wf-quality-review', 'wf-doctor-approval']}><Laboratory /></ProtectedRoute>} />
         <Route path="barcode-receive" element={<ProtectedRoute type="CLIENT_USER" screens={['barcode-receive','lab']}><BarcodeReceive /></ProtectedRoute>} />
         <Route path="sample-send" element={<ProtectedRoute type="CLIENT_USER" screens={['sample-send','lab']}><SampleSend /></ProtectedRoute>} />
-        <Route path="radiology/preparation" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-prep']}><RadPrep /></ProtectedRoute>} />
-        <Route path="radiology/acquisition" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-acquisition']}><RadAcquisition /></ProtectedRoute>} />
-        <Route path="radiology/reporting" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-reporting']}><RadReporting /></ProtectedRoute>} />
-        <Route path="radiology/authentication" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-approval']}><RadApproval /></ProtectedRoute>} />
-        <Route path="radiology/token-queue" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-queue']}><TokenQueue /></ProtectedRoute>} />
+        <Route path="radiology" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-patients', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue']}><Radiology /></ProtectedRoute>} />
+        {/* The step screens are tabs inside Radiology; old links open that tab. */}
+        {Object.entries({'preparation':'PREPARATION','acquisition':'ACQUISITION','reporting':'REPORTING','authentication':'AUTHENTICATION','token-queue':'QUEUE','patients':'PATIENTS'}).map(([path, step]) => <Route key={path} path={`radiology/${path}`} element={<Navigate to={`/app/radiology?step=${step}`} replace />} />)}
         <Route path="radiology/display" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-display', 'rad-queue']}><TokenDisplay /></ProtectedRoute>} />
         <Route path="radiology/setup" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-setup']}><RadSetup /></ProtectedRoute>} />
         {/* Test-group workflow step screens */}

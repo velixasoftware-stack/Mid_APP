@@ -54,7 +54,7 @@ const ALL_SCREEN_KEYS = ['masters', 'payors', 'tickets', 'billing', 'orders', 'l
   // See every user's collections on the Dashboard and in money reports (else only one's own bills).
   'finance-all',
   // Radiology module screens.
-  'rad-setup', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue', 'rad-display'];
+  'rad-setup', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue', 'rad-display', 'rad-patients', 'rad-revoke'];
 const CONFIGURABLE_ROLES = [ROLES.FRONT_OFFICE, ROLES.LAB_USER, ROLES.MANAGER, ROLES.MASTER_MANAGER, ROLES.MARKETING];
 
 // Built-in fallback used the moment a role has no RoleScreenDefault row yet
