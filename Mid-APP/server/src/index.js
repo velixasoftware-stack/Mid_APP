@@ -235,6 +235,16 @@ async function start() {
     'ALTER TABLE test_master ADD COLUMN IF NOT EXISTS "isCulture" BOOLEAN NOT NULL DEFAULT false',
     // Radiology module: radiology tests stay off the lab screens.
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "isRadiology" BOOLEAN NOT NULL DEFAULT false',
+    // Microbiology: culture tests go to the culture workflow after receiving.
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "isCulture" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "culture" JSONB',
+    // Histopathology: histopathology tests go to the case life cycle after collection.
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "isHisto" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "histo" JSONB',
+    // Histopathology tests billed before this (original flow, no result yet) join the case life cycle.
+    'UPDATE sample s SET "isHisto" = true FROM bill_item bi, test_master t WHERE s."billItemId" = bi.id AND bi."testId" = t.id AND t."isHistopathology" AND NOT t."isRadiology" AND NOT s."isHisto" AND NOT s."isCulture" AND NOT s."isRadiology" AND s."workflowSteps" IS NULL AND s.status IN (\'PENDING_COLLECTION\', \'COLLECTED\', \'RECEIVED\') AND NOT EXISTS (SELECT 1 FROM result r WHERE r."sampleId" = s.id)',
+    // Culture tests billed before this, with no result entered yet, join the culture workflow.
+    'UPDATE sample s SET "isCulture" = true FROM bill_item bi, test_master t WHERE s."billItemId" = bi.id AND bi."testId" = t.id AND t."isCulture" AND NOT t."isRadiology" AND NOT s."isCulture" AND NOT s."isRadiology" AND s."workflowSteps" IS NULL AND s.status IN (\'PENDING_COLLECTION\', \'COLLECTED\', \'RECEIVED\') AND NOT EXISTS (SELECT 1 FROM result r WHERE r."sampleId" = s.id)',
     // Sample Send (bunches of samples sent to the processing location).
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sampleBatchId" INTEGER',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMPTZ',

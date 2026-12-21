@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import PaymentPendingModal from './PaymentPendingModal';
 import Announcements from './Announcements';
@@ -36,6 +36,19 @@ export const SCREEN_CATALOG = [
   { key: 'rad-patients', to: '/app/radiology/patients', label: 'Radiology Patients', icon: 'user', group: 'Radiology', radiology: true, nav: false },
   { key: 'rad-setup', to: '/app/radiology/setup', label: 'Radiology Setup', icon: 'masters', group: 'Radiology', radiology: true },
   { key: 'rad-revoke', label: 'Radiology: Revoke Report', group: 'Radiology', nav: false, radiology: true },
+  // Microbiology: the culture workflow (tests with Test Master "Is Culture") - shown for labs that have such tests.
+  { key: 'mb-worklist', to: '/app/microbiology?step=WORKLIST', label: 'Culture Worklist & Processing', icon: 'lab', group: 'Microbiology', culture: true, nav: false },
+  { key: 'mb-result', to: '/app/microbiology?step=RESULT', label: 'Culture & AST Result Entry', icon: 'edit', group: 'Microbiology', culture: true, nav: false },
+  { key: 'mb-verify', to: '/app/microbiology?step=VERIFY', label: 'Culture Verification', icon: 'check', group: 'Microbiology', culture: true, nav: false },
+  { key: 'mb-authenticate', label: 'Culture Authentication & Release', group: 'Microbiology', culture: true, nav: false },
+  { key: 'mb-setup', to: '/app/microbiology/setup', label: 'Culture Setup', icon: 'masters', group: 'Microbiology', culture: true },
+  // Histopathology: the case life cycle (tests with Test Master "Is Histopathology") - shown for labs that have such tests.
+  { key: 'hp-worklist', to: '/app/histopathology?step=WORKLIST', label: 'Case Worklist', icon: 'lab', group: 'Histopathology', histo: true },
+  { key: 'hp-accession', to: '/app/histopathology?step=ACCESSION', label: 'Accessioning & Gross', icon: 'edit', group: 'Histopathology', histo: true },
+  { key: 'hp-processing', to: '/app/histopathology?step=PROCESSING', label: 'Tissue Processing & Slides', icon: 'lab', group: 'Histopathology', histo: true },
+  { key: 'hp-report', to: '/app/histopathology?step=REPORT', label: 'Slide Review & Reporting', icon: 'reports', group: 'Histopathology', histo: true, anyOf: ['hp-verify', 'hp-authenticate'] },
+  { key: 'hp-verify', label: 'Histopathology Verification', group: 'Histopathology', histo: true, nav: false },
+  { key: 'hp-authenticate', label: 'Histopathology Authentication & Release', group: 'Histopathology', histo: true, nav: false },
   { key: 'reports', to: '/app/reports', label: 'Reports', icon: 'reports', group: 'Manager' },
   { key: 'report-branding', to: '/app/report-branding', label: 'Report Branding', icon: 'branding', group: 'Manager' },
   { key: 'payor-invoices', to: '/app/payor-invoices', label: 'Payor Invoices', icon: 'invoice', group: 'Manager' },
@@ -61,6 +74,8 @@ export const SCREEN_CATALOG = [
 const EXTRA_NAV = [
   // Radiology's step screens are tabs inside one Radiology page (like Laboratory), so any of them opens it.
   { key: 'radiology', to: '/app/radiology', label: 'Radiology Worklist', icon: 'lab', group: 'Radiology', radiology: true, before: 'rad-display', anyOf: ['rad-patients', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue'] },
+  // Microbiology's step screens are tabs inside one page, so any of them opens it.
+  { key: 'microbiology', to: '/app/microbiology', label: 'Microbiology Worklist', icon: 'lab', group: 'Microbiology', culture: true, before: 'mb-setup', anyOf: ['mb-worklist', 'mb-result', 'mb-verify', 'mb-authenticate'] },
   { key: 'masters', to: '/app/test-master', label: 'Test Master', icon: 'masters', group: 'Admin' },
   { key: 'masters', to: '/app/patient-titles', label: 'Patient Titles', icon: 'user', group: 'Admin' },
   { key: 'masters', to: '/app/test-removal', label: 'Test Removal', icon: 'close', group: 'Admin' },
@@ -71,7 +86,7 @@ const EXTRA_NAV = [
   { adminOnly: true, to: '/app/roles', label: 'Roles & Screens', icon: 'branding', group: 'Admin' },
 ];
 
-const NAV_GROUP_ORDER = ['Front Office', 'Laboratory', 'Radiology', 'Workflow', 'Manager', 'Admin', 'General'];
+const NAV_GROUP_ORDER = ['Front Office', 'Laboratory', 'Microbiology', 'Histopathology', 'Radiology', 'Workflow', 'Manager', 'Admin', 'General'];
 
 /** "Front Office" -> "front-office", so each group can carry its own accent color in CSS. */
 function groupSlug(label) {
@@ -187,8 +202,10 @@ const SearchGlyph = () => (
  * Chief Admin switched the Radiology module on for the lab. */
 export function useScreenCatalog() {
   const [radOn, setRadOn] = useState(false);
-  useEffect(() => { api.get('/billing-settings').then((r) => setRadOn(!!r.data.radiologyActive)).catch(() => {}); }, []);
-  return SCREEN_CATALOG.filter((s) => !s.radiology || radOn);
+  const [cultureOn, setCultureOn] = useState(false);
+  const [histoOn, setHistoOn] = useState(false);
+  useEffect(() => { api.get('/billing-settings').then((r) => { setRadOn(!!r.data.radiologyActive); setCultureOn(!!r.data.cultureActive); setHistoOn(!!r.data.histoActive); }).catch(() => {}); }, []);
+  return SCREEN_CATALOG.filter((s) => (!s.radiology || radOn) && (!s.culture || cultureOn) && (!s.histo || histoOn));
 }
 
 export const DEFAULT_ROLE_SCREENS = {
@@ -203,6 +220,14 @@ export const DEFAULT_ROLE_SCREENS = {
  * The menu for a signed-in lab user: the screens their roles give them
  * (built-in or created by the lab). ADMIN sees every screen, plus Users and Roles.
  */
+/** A menu link with ?step= (a tab of a page) is active only on that tab. */
+function stepMatches(to, search) {
+  const want = new URLSearchParams(to.split('?')[1] || '').get('step');
+  if (!want) return true;
+  const at = new URLSearchParams(search).get('step');
+  return at ? at === want : want === 'WORKLIST';
+}
+
 export function getNavLinks(user) {
   const isAdmin = !!user?.isAdmin;
   const mine = new Set(user?.screens || []);
@@ -321,14 +346,19 @@ export function AppLayout() {
   // Workflow step screens show only for steps a test-group workflow uses.
   const [stepsInUse, setStepsInUse] = useState([]);
   const [radiologyOn, setRadiologyOn] = useState(false); // Chief Admin switched the Radiology module on
+  const [cultureOn, setCultureOn] = useState(false); // the lab has culture tests (Microbiology)
+  const [histoOn, setHistoOn] = useState(false); // the lab has histopathology tests
   const links = getNavLinks(auth?.user)
     .filter((l) => !l.radiology || radiologyOn) // the lab's Radiology module (Chief Admin)
+    .filter((l) => !l.culture || cultureOn) // Microbiology: the lab has culture tests
+    .filter((l) => !l.histo || histoOn) // Histopathology: the lab has histopathology tests
     .filter((l) => l.key !== 'barcode-receive' || needReceive || stepsInUse.includes('BARCODE_RECEIVE'))
     .filter((l) => !l.step || stepsInUse.includes(l.step));
   // Collapsed = icons only; remembered on this computer.
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('vl_nav_collapsed') === '1');
   const [menuQuery, setMenuQuery] = useState('');
   const searchRef = useRef(null);
+  const location = useLocation();
   const navigate = useNavigate();
   function toggleCollapsed() {
     setCollapsed((c) => { localStorage.setItem('vl_nav_collapsed', c ? '0' : '1'); return !c; });
@@ -377,7 +407,7 @@ export function AppLayout() {
     // Re-read this user's own screens: a role may have changed since login.
     api.get('/role-screens/mine').then((r) => setMyScreens(r.data)).catch(() => {});
     const loadReceive = () => api.get('/billing-settings')
-      .then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setStepsInUse(r.data.workflowStepsInUse || []); setRadiologyOn(!!r.data.radiologyActive); }).catch(() => {});
+      .then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setStepsInUse(r.data.workflowStepsInUse || []); setRadiologyOn(!!r.data.radiologyActive); setCultureOn(!!r.data.cultureActive); setHistoOn(!!r.data.histoActive); }).catch(() => {});
     loadReceive();
     // Orders > Settings turned the Barcode Received step on/off: update the menu now.
     window.addEventListener('vl-settings-changed', loadReceive);
@@ -421,7 +451,7 @@ export function AppLayout() {
                   <GroupHeader label={g.label} closed={closedGroups.has(g.label)} onToggle={toggleGroup} />
                   <div className="nav-group-items">
                     {g.items.map((item) => (
-                      <NavLink key={item.to} to={item.to} title={item.label}><Icon name={item.icon} size={17} /><span>{item.label}</span></NavLink>
+                      <NavLink key={item.to} to={item.to} title={item.label} className={({ isActive }) => (isActive && stepMatches(item.to, location.search) ? 'active' : '')}><Icon name={item.icon} size={17} /><span>{item.label}</span></NavLink>
                     ))}
                   </div>
                 </div>

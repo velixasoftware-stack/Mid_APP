@@ -6,10 +6,12 @@ const labCtrl = require('../controllers/lab.controller');
 
 // The consolidated per-bill lab report is viewable by whichever roles need to
 // hand it to a patient or file it - not just the Lab User who released it.
+// The provisional preview is also opened from the Microbiology screens (before release).
+router.get('/bills/:billId/provisional', authenticate, requireActiveSubscription, requireScreen('billing', 'orders', 'lab', 'pending-tests', 'reports', 'mb-worklist', 'mb-result', 'mb-verify', 'mb-authenticate', 'hp-worklist', 'hp-report', 'hp-verify', 'hp-authenticate'), labCtrl.getProvisionalReport);
+
 router.use(authenticate, requireActiveSubscription, requireScreen('billing', 'orders', 'lab', 'pending-tests', 'reports'));
 
 router.get('/bills/:billId/report', labCtrl.getBillReport);
-router.get('/bills/:billId/provisional', labCtrl.getProvisionalReport); // before release: as entered so far
 router.get('/bills/:billId/trend', labCtrl.getBillTrendReport);
 router.post('/bills/:billId/report/share', labCtrl.shareReport);
 // Pending Lab Tests worklist (and its Excel export) - same audience as the report.

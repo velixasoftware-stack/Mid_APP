@@ -145,6 +145,8 @@ async function acceptResults(clientId, instrument, barcode, results) {
   if (!sample) return reject('No sample with this barcode');
   if (sample.BillItem?.status === 'CANCELLED' || sample.status === 'CANCELLED') return reject('Test was cancelled');
   if (sample.status === 'PENDING_COLLECTION') return reject('Sample not collected yet');
+  if (sample.isHisto) return reject('Histopathology test - it is reported in Histopathology, not from a machine');
+  if (sample.isCulture) return reject('Culture test - its result is entered in Microbiology, not from a machine');
   if (!ACCEPTS_RESULTS.includes(sample.status)) return reject(`Report already ${sample.status.toLowerCase()} - machine result not applied (re-open it in LIMS to change)`);
 
   const { paramByCode } = await codeMaps(instrument.id);

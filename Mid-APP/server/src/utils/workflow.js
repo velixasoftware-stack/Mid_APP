@@ -14,6 +14,9 @@ const STEP_LABEL = {
   COLLECTION: 'Sample Collection',
   ACCESSION: 'Accession',
   BARCODE_RECEIVE: 'Sample Receiving',
+  // Not a workflow step: a culture test in the Microbiology culture workflow.
+  CULTURE: 'Microbiology (Culture)',
+  HISTO: 'Histopathology',
   // Not a step a workflow picks: it comes in on its own for a sample processed at
   // another location than where it was billed (see needsSend).
   SAMPLE_SEND: 'Sample Send',
@@ -100,6 +103,18 @@ function awaitingReceipt(sample) {
  * current step; an original-flow sample's step from its status.
  */
 function stageOf(sample, needReceive) {
+  const base = baseStageOf(sample, needReceive);
+  // A culture test leaves the lab screens once it is ready for results: the
+  // Microbiology culture workflow takes it from there (see utils/culture.js).
+  if (sample.isCulture && ['RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(base)) return 'CULTURE';
+  // A histopathology test goes to Histopathology > Accessioning right after
+  // collection (accessioning is its receiving) - unless it was sent from
+  // another center and still has to be received there.
+  if (sample.isHisto && (['RESULT_ENTRY', 'QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(base) || (base === 'BARCODE_RECEIVE' && !awaitingReceipt(sample)))) return 'HISTO';
+  return base;
+}
+
+function baseStageOf(sample, needReceive) {
   if (sample.status === 'CANCELLED') return 'CANCELLED';
   if (sample.status === 'RELEASED') return 'COMPLETED';
   if (needsSend(sample) && !(Array.isArray(sample.workflowSteps) && sample.workflowSteps.length && sample.currentStep === 'COLLECTION')) return 'SAMPLE_SEND';

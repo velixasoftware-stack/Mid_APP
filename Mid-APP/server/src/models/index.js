@@ -1002,8 +1002,33 @@ const Sample = sequelize.define('Sample', {
   // A radiology test (Test Master "Is Radiology"): handled in the Radiology
   // module (RadiologyOrder), never on the lab screens.
   isRadiology: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // A culture test (Test Master "Is Culture"): after collection / receiving it
+  // goes through the Microbiology culture workflow instead of Result Entry.
+  // culture = its data (stage, processing, incubation, growth, organisms + AST,
+  // comments, images, history) - see utils/culture.js.
+  isCulture: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  culture: { type: DataTypes.JSONB },
+  // A histopathology test (Test Master "Is Histopathology"): after collection it goes
+  // through the Histopathology case life cycle (Accessioning ... Authentication)
+  // instead of Result Entry. histo = its case data - see utils/histo.js.
+  isHisto: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  histo: { type: DataTypes.JSONB },
   ...AUDIT_FIELDS,
 }, { tableName: 'sample' });
+
+// Microbiology masters of a lab: organisms, antibiotics (disc content and
+// breakpoints), AST panels (a set of antibiotics) and culture media.
+// kind: ORGANISM | ANTIBIOTIC | PANEL | MEDIA; data holds the kind's own fields.
+const CultureMaster = sequelize.define('CultureMaster', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  kind: { type: DataTypes.STRING(12), allowNull: false },
+  name: { type: DataTypes.STRING(120), allowNull: false },
+  data: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+  sortOrder: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  ...AUDIT_FIELDS,
+}, { tableName: 'culture_master', indexes: [{ unique: true, fields: ['clientId', 'kind', 'name'] }] });
 
 // Radiology: one modality's setup (CT, MRI, USG, X-Ray - the radiology test's
 // group name): its slots for booking at billing, its room/counter on the token
@@ -1401,6 +1426,7 @@ Sample.belongsTo(SampleBatch, { foreignKey: 'sampleBatchId' });
 
 module.exports = {
   sequelize,
+  CultureMaster,
   SampleBatch,
   RadiologyModality,
   RadiologyOrder,

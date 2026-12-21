@@ -191,7 +191,8 @@ function buildUnits({ groups, trend, includeTrend, layout = 'department', accred
     // Tag the section's pieces, so a page its tests carry over onto repeats the group name at its top.
     units.slice(start).forEach((u) => { u.headKey = headKey; u.groupName = sec.name || null; });
   });
-  const onlyRadiology = groups.every((g) => g.tests.every((t) => t.radiology));
+  // No numeric values on the report (radiology / culture only): no 'highlighted values' note.
+  const onlyRadiology = groups.every((g) => g.tests.every((t) => t.radiology || t.culture || t.histo));
   addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0, accreditationNote, onlyRadiology });
   return units;
 }
@@ -257,7 +258,201 @@ function addRadiologyUnits(units, t, testIdx) {
   });
 }
 
+/** ">10^5" -> >10<sup>5</sup> */
+function Pow({ text }) {
+  const parts = String(text || '').split(/\^(\d+)/);
+  return <>{parts.map((p, i) => (i % 2 ? <sup key={i}>{p}</sup> : p))}</>;
+}
+const SIR_TEXT = { S: 'S - Susceptible', I: 'I - Intermediate', R: 'R - Resistant' };
+
+/**
+ * A culture & sensitivity test on the report: culture examination, organisms,
+ * antibiotic sensitivity per organism (two columns), remarks, S/I/R key and
+ * who prepared / verified / authenticated it. Long AST lists are cut into
+ * pieces so the report can run on to the next page between them.
+ */
+function addCultureUnits(units, t, testIdx) {
+  const c = t.culture;
+  const first = c.organisms[0];
+  const rows = [
+    ['Specimen', t.sampleType],
+    ['Culture Result', c.growthLabel, c.growth && c.growth !== 'NO_GROWTH' ? 'report-cul-red' : ''],
+    c.growthType && ['Growth Type', c.growthType],
+    first?.colonyCount && ['Colony Count', <><Pow text={first.colonyCount} /> {first.unit}</>],
+    c.organisms.length > 0 && ['Organism Identified', <i>{c.organisms.map((o) => o.name).join(', ')}</i>, 'report-cul-org'],
+    first?.method && ['Identification Method', [...new Set(c.organisms.map((o) => o.method).filter(Boolean))].join(', ')],
+    c.noGrowthText && ['Remarks', c.noGrowthText],
+    c.media && ['Media Used', c.media],
+    c.incubation && ['Incubation', c.incubation],
+  ].filter(Boolean).filter((r) => r[1]);
+  if (c.critical) {
+    units.push({ key: `t${testIdx}-cul-crit`, kind: 'block', testIdx, keepWithNext: true, node: <div className="report-cul-critical">⚠ Critical Result: {c.critical}</div> });
+  }
+  units.push({
+    key: `t${testIdx}-cul-exam`, kind: 'block', testIdx,
+    node: (
+      <div className="report-cul-box">
+        <div className="report-cul-head">Culture Examination</div>
+        <div className="report-cul-exam">
+          <table className="report-cul-kv"><tbody>{rows.map(([k, v, cls]) => <tr key={k}><td>{k}</td><td>:</td><td className={cls || undefined}>{v}</td></tr>)}</tbody></table>
+          {c.images?.[0] && <img className="report-cul-img" src={c.images[0]} alt="Culture plate" />}
+        </div>
+      </div>
+    ),
+  });
+  if (c.organisms.length > 0) {
+    units.push({
+      key: `t${testIdx}-cul-orgs`, kind: 'block', testIdx,
+      node: (
+        <div className="report-cul-box">
+          <div className="report-cul-head">Organism Identification</div>
+          <table className="report-cul-table">
+            <thead><tr><th style={{ width: 50 }}>S.No.</th><th>Organism</th><th>Result</th></tr></thead>
+            <tbody>{c.organisms.map((o, i) => (
+              <tr key={i}><td>{i + 1}</td><td><i><b>{o.name}</b></i>{o.remarks ? <div className="report-cul-sub">{o.remarks}</div> : null}</td>
+                <td>{c.growthLabel}{o.colonyCount ? <> (<Pow text={o.colonyCount} /> {o.unit})</> : null}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ),
+    });
+  }
+  const sirCell = (r) => (
+    <td><span className={`report-sir report-sir-${r.interp || 'x'}`}>{SIR_TEXT[r.interp] || '—'}</span>{r.comment ? <div className="report-cul-sub">{r.comment}</div> : null}</td>
+  );
+  const astTable = (list, offset, showMic) => (
+    <table className="report-cul-table report-cul-ast">
+      <thead><tr><th style={{ width: 38 }}>S.No.</th><th>Antibiotic</th><th style={{ width: 62 }}>Zone (mm)</th>{showMic && <th style={{ width: 62 }}>MIC</th>}<th>Interpretation</th></tr></thead>
+      <tbody>{list.map((r, i) => (
+        <tr key={i}><td>{offset + i + 1}</td><td>{r.antibiotic}{r.code ? ` (${r.code})` : ''}</td><td>{r.zone || '—'}</td>{showMic && <td>{r.mic || '—'}</td>}{sirCell(r)}</tr>
+      ))}</tbody>
+    </table>
+  );
+  c.organisms.filter((o) => o.ast.length).forEach((o, oi) => {
+    const showMic = o.ast.some((r) => r.mic);
+    // Up to 20 antibiotics per piece, shown in two columns side by side.
+    for (let start = 0; start < o.ast.length; start += 20) {
+      const piece = o.ast.slice(start, start + 20);
+      const half = Math.ceil(piece.length / 2);
+      units.push({
+        key: `t${testIdx}-cul-ast-${oi}-${start}`, kind: 'block', testIdx,
+        node: (
+          <div className="report-cul-box">
+            {start === 0 && (
+              <div className="report-cul-head">Antibiotic Sensitivity (AST) – Organism: <i>{o.name}</i>
+                {(o.astMethod || o.astStandard) && <span className="report-cul-method"> · {[o.astMethod, o.astStandard].filter(Boolean).join(', ')}</span>}
+              </div>
+            )}
+            <div className={piece.length > 5 ? 'report-cul-cols' : undefined}>
+              {piece.length > 5 ? <>{astTable(piece.slice(0, half), start, showMic)}{astTable(piece.slice(half), start + half, showMic)}</> : astTable(piece, start, showMic)}
+            </div>
+          </div>
+        ),
+      });
+    }
+  });
+  const remarks = [c.interpretation, c.comment].filter(Boolean);
+  const anyAst = c.organisms.some((o) => o.ast.length);
+  if (remarks.length || anyAst) {
+    units.push({
+      key: `t${testIdx}-cul-rem`, kind: 'block', testIdx,
+      node: (
+        <div className="report-cul-foot">
+          {remarks.length > 0 && (
+            <div className="report-cul-box">
+              <div className="report-cul-head">Laboratory Remarks</div>
+              <ul className="report-cul-list">{remarks.flatMap((r) => String(r).split(/\n+/)).filter((x) => x.trim()).map((x, i) => <li key={i}><Pow text={x} /></li>)}</ul>
+            </div>
+          )}
+          {anyAst && (
+            <div className="report-cul-box">
+              <div className="report-cul-head">Interpretation</div>
+              <table className="report-cul-kv report-cul-legend"><tbody>
+                <tr><td><b>S – Susceptible</b></td><td>:</td><td>Organism is likely to be inhibited by the antibiotic at standard dose.</td></tr>
+                <tr><td><b>I – Intermediate</b></td><td>:</td><td>Response may be achieved with higher dose / increased exposure.</td></tr>
+                <tr><td><b>R – Resistant</b></td><td>:</td><td>Organism is not inhibited by the antibiotic at standard dose.</td></tr>
+              </tbody></table>
+            </div>
+          )}
+        </div>
+      ),
+    });
+  }
+  const by = [['Prepared By', c.preparedBy], ['Verified By', c.verifiedBy], ['Authenticated By', c.authenticatedBy]].filter(([, v]) => v);
+  if (by.length) {
+    units.push({
+      key: `t${testIdx}-cul-by`, kind: 'block', testIdx, keepWithPrevious: true,
+      node: <div className="report-cul-by">{by.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div>,
+    });
+  }
+}
+
+/**
+ * A histopathology case on the report: specimen details, gross, microscopy,
+ * synoptic summary, ancillary tests, diagnosis, comments, amendments and who
+ * reported / verified / authenticated it. Long rich text is cut into pieces so
+ * it can run on to the next page.
+ */
+function addHistoUnits(units, t, testIdx) {
+  const h = t.histo;
+  const kv = (rows) => <table className="report-cul-kv"><tbody>{rows.filter((r) => r[1]).map(([k, v]) => <tr key={k}><td>{k}</td><td>:</td><td>{v}</td></tr>)}</tbody></table>;
+  const box = (key, head, node) => units.push({ key: `t${testIdx}-hp-${key}`, kind: 'block', testIdx, node: <div className="report-cul-box">{head && <div className="report-cul-head">{head}</div>}<div className="report-hp-body">{node}</div></div> });
+  box('spec', 'Specimen Details', kv([
+    ['Accession No.', h.accessionNo], ['Specimen', [h.specimenType, h.site].filter(Boolean).join(' – ')], ['Description', h.description],
+    ['Fixation', h.fixation], ['Clinical History', h.clinicalHistory], ['Provisional Diagnosis', h.provisionalDiagnosis],
+  ]));
+  if (h.gross) {
+    const g = h.gross;
+    box('gross', 'Gross Examination', (
+      <div>
+        <p className="report-hp-p">{g.description}</p>
+        {kv([['Size', g.size], ['Colour', g.color], ['Consistency', g.consistency], ['Other Findings', g.otherFindings],
+          ['Blocks', g.blocks.length ? g.blocks.map((b) => `${b.id}${b.tissue ? ` – ${b.tissue}` : ''}`).join('; ') : null], ['Stains', h.stains]])}
+      </div>
+    ));
+  }
+  const rich = (label, html, cls = '') => htmlPieces(html).forEach((p, i) => units.push({
+    key: `t${testIdx}-hp-${label}-${i}`, kind: 'block', testIdx,
+    node: (
+      <div className="report-unit-pad report-rad">
+        {i === 0 && <div className="report-rad-label">{label.toUpperCase()}:</div>}
+        <div className={`rad-body${cls}`} dangerouslySetInnerHTML={{ __html: p }} />
+      </div>
+    ),
+  }));
+  rich('Microscopic Description', h.microscopic);
+  if (h.images?.length) {
+    units.push({ key: `t${testIdx}-hp-img`, kind: 'block', testIdx, node: <div className="report-hp-imgs">{h.images.map((u) => <img key={u} src={u} alt="Photomicrograph" />)}</div> });
+  }
+  if (h.synoptic?.length) box('syn', 'Synoptic Summary', kv(h.synoptic.map((x) => [x.label, x.value])));
+  if (h.ancillary?.length) {
+    box('anc', 'Ancillary Tests', (
+      <table className="report-cul-table"><thead><tr><th>Test</th><th>Result</th><th>Method</th></tr></thead>
+        <tbody>{h.ancillary.map((a, i) => <tr key={i}><td>{a.test}</td><td>{a.result}</td><td>{a.method || '—'}</td></tr>)}</tbody></table>
+    ));
+  }
+  rich('Diagnosis', h.diagnosis, ' rad-impression');
+  if (h.comments) box('com', 'Comments', <p className="report-hp-p">{h.comments}</p>);
+  if (h.amendments?.length) {
+    box('amd', 'Amendment', <ul className="report-cul-list">{h.amendments.map((a, i) => <li key={i}>{a.text}{a.at ? ` (${new Date(a.at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})` : ''}</li>)}</ul>);
+  }
+  const by = [['Reported By', h.reportedBy], ['Verified By', h.verifiedBy], ['Authenticated By', h.authenticatedBy]].filter(([, v]) => v);
+  if (by.length) {
+    units.push({ key: `t${testIdx}-hp-by`, kind: 'block', testIdx, keepWithPrevious: true, node: <div className="report-cul-by">{by.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div> });
+  }
+}
+
 function addTestUnits(units, t, testIdx, trendRows = []) {
+  if (t.histo) {
+    units.push({ key: `t${testIdx}`, kind: 'title', testIdx, title: t.displayTitle || t.testName });
+    addHistoUnits(units, t, testIdx);
+    return;
+  }
+  if (t.culture) {
+    units.push({ key: `t${testIdx}`, kind: 'title', testIdx, title: t.displayTitle || t.testName });
+    addCultureUnits(units, t, testIdx);
+    return;
+  }
   if (t.radiology) {
     units.push({ key: `t${testIdx}`, kind: 'title', testIdx, title: t.displayTitle || t.testName });
     addRadiologyUnits(units, t, testIdx);

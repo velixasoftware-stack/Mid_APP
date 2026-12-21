@@ -51,6 +51,9 @@ import SampleSend from './pages/Lab/SampleSend';
 import TokenDisplay from './pages/Radiology/TokenDisplay';
 import RadSetup from './pages/Radiology/RadSetup';
 import Radiology from './pages/Radiology/Radiology';
+import Microbiology from './pages/Microbiology/Microbiology';
+import CultureSetup from './pages/Microbiology/CultureSetup';
+import Histopathology from './pages/Histopathology/Histopathology';
 import PayorInvoiceView from './pages/Manager/PayorInvoiceView';
 import TestParameters from './pages/Manager/TestParameters';
 
@@ -113,6 +116,11 @@ export default function App() {
         {/* The step screens are tabs inside Radiology; old links open that tab. */}
         {Object.entries({'preparation':'PREPARATION','acquisition':'ACQUISITION','reporting':'REPORTING','authentication':'AUTHENTICATION','token-queue':'QUEUE','patients':'PATIENTS'}).map(([path, step]) => <Route key={path} path={`radiology/${path}`} element={<Navigate to={`/app/radiology?step=${step}`} replace />} />)}
         <Route path="radiology/display" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-display', 'rad-queue']}><TokenDisplay /></ProtectedRoute>} />
+        {/* Microbiology: the culture workflow; its steps are tabs (?step=WORKLIST|RESULT|VERIFY). */}
+        <Route path="microbiology" element={<ProtectedRoute type="CLIENT_USER" screens={['mb-worklist', 'mb-result', 'mb-verify', 'mb-authenticate']}><Microbiology /></ProtectedRoute>} />
+        {/* Histopathology: the case life cycle; its screens are tabs (?step=WORKLIST|ACCESSION|PROCESSING|REPORT). */}
+        <Route path="histopathology" element={<ProtectedRoute type="CLIENT_USER" screens={['hp-worklist', 'hp-accession', 'hp-processing', 'hp-report', 'hp-verify', 'hp-authenticate']}><Histopathology /></ProtectedRoute>} />
+        <Route path="microbiology/setup" element={<ProtectedRoute type="CLIENT_USER" screens={['mb-setup']}><CultureSetup /></ProtectedRoute>} />
         <Route path="radiology/setup" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-setup']}><RadSetup /></ProtectedRoute>} />
         {/* Test-group workflow step screens */}
         {/* Workflow steps are tabs inside Laboratory; old step links open that tab. */}

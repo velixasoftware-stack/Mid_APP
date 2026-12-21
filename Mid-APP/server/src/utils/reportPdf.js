@@ -190,6 +190,123 @@ async function buildReportPdf(report) {
         doc.fillColor(DARK).font('Helvetica').fontSize(9).text(body, SIDE, doc.y + 1, { width: tw });
         y = doc.y + 6;
       }
+      // Histopathology: case details, gross, microscopic description, diagnosis, synoptic, ancillary.
+      if (t.histo) {
+        const hc = t.histo;
+        const kv = (label, value, bold = false) => {
+          if (!value) return;
+          const h = textHeight(String(value), 'Helvetica', 9, tw - 140) + 4;
+          if (ensure(h)) testTitle(titleOf(t), true);
+          doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text(`${label}:`, SIDE, y + 2, { width: 136 });
+          doc.fillColor(DARK).font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).text(String(value), SIDE + 140, y + 2, { width: tw - 140 });
+          y = Math.max(doc.y, y + 12) + 1;
+        };
+        const section = (label, body, bold = false) => {
+          if (!body) return;
+          for (const [pi, para] of String(body).split(/\n/).entries()) {
+            const hh = textHeight(para || ' ', bold ? 'Helvetica-Bold' : 'Helvetica', 9.5, tw) + (pi === 0 ? 18 : 3);
+            if (ensure(hh)) testTitle(titleOf(t), true);
+            if (pi === 0) { doc.fillColor('#1e3a8a').font('Helvetica-Bold').fontSize(10).text(label, SIDE, y + 5, { width: tw }); y = doc.y + 2; }
+            doc.fillColor(DARK).font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(9.5).text(para || ' ', SIDE, y, { width: tw });
+            y = doc.y + 1;
+          }
+          y += 3;
+        };
+        kv('Accession No', hc.accessionNo, true);
+        kv('Specimen', [hc.specimenType, hc.site].filter(Boolean).join(' - '));
+        kv('Specimen Description', hc.description);
+        kv('Fixation', hc.fixation);
+        kv('Clinical History', hc.clinicalHistory);
+        kv('Provisional Diagnosis', hc.provisionalDiagnosis);
+        if (hc.gross) {
+          const extra = [hc.gross.size && `Size: ${hc.gross.size}`, hc.gross.color && `Color: ${hc.gross.color}`, hc.gross.consistency && `Consistency: ${hc.gross.consistency}`].filter(Boolean).join(' · ');
+          const blocks = hc.gross.blocks.length ? `Blocks: ${hc.gross.blocks.map((b) => `${b.id}${b.tissue ? ` - ${b.tissue}` : ''}${b.pieces != null ? ` (${b.pieces} pc)` : ''}`).join('; ')}` : '';
+          section('GROSS EXAMINATION', [hc.gross.description, extra, hc.gross.otherFindings, blocks].filter(Boolean).join('\n'));
+        }
+        section('MICROSCOPIC DESCRIPTION', htmlToText(hc.microscopic));
+        if (hc.stains) kv('Stains', hc.stains);
+        section('DIAGNOSIS', htmlToText(hc.diagnosis), true);
+        if (hc.synoptic.length) section('SYNOPTIC REPORT', hc.synoptic.map((x) => `${x.label}: ${x.value}`).join('\n'));
+        if (hc.ancillary.length) section('ANCILLARY TESTS', hc.ancillary.map((x) => `${x.test}: ${x.result}${x.method ? ` (${x.method})` : ''}`).join('\n'));
+        section('COMMENTS', hc.comments);
+        if (hc.amendments.length) section('AMENDMENT', hc.amendments.map((x) => x.text).join('\n'));
+        const by = [hc.reportedBy && `Reported by: ${hc.reportedBy}`, hc.verifiedBy && `Verified by: ${hc.verifiedBy}`, hc.authenticatedBy && `Authenticated by: ${hc.authenticatedBy}`].filter(Boolean).join('     ');
+        if (by) { ensure(14); doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(by, SIDE, y + 6, { width: tw }); y = doc.y + 2; }
+        y += 8;
+        continue; // eslint-disable-line no-continue
+      }
+      // Culture & sensitivity: growth, organisms, antibiotic sensitivity per organism, remarks.
+      if (t.culture) {
+        const c = t.culture;
+        const line = (label, value, color = DARK) => {
+          if (!value) return;
+          if (ensure(14)) testTitle(titleOf(t), true);
+          doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text(`${label}:`, SIDE, y + 2, { width: 130 });
+          doc.fillColor(color).font('Helvetica').fontSize(9).text(String(value), SIDE + 132, y + 2, { width: tw - 132 });
+          y = Math.max(doc.y, y + 12) + 1;
+        };
+        if (c.critical) line('Critical', c.critical, '#b91c1c');
+        line('Specimen', t.sampleType);
+        line('Culture Result', c.growthLabel, c.growth === 'NO_GROWTH' ? DARK : '#b91c1c');
+        if (c.growthType) line('Growth Type', c.growthType);
+        if (c.noGrowthText) line('Remarks', c.noGrowthText);
+        if (c.media) line('Media Used', c.media);
+        if (c.incubation) line('Incubation', c.incubation);
+        const sir = { S: 'S - Susceptible', I: 'I - Intermediate', R: 'R - Resistant' };
+        const sirColor = { S: '#15803d', I: '#b45309', R: '#b91c1c' };
+        for (const o of c.organisms) {
+          y += 4;
+          if (ensure(30)) testTitle(titleOf(t), true);
+          doc.fillColor('#1e3a8a').font('Helvetica-BoldOblique').fontSize(10).text(o.name, SIDE, y + 2, { width: tw });
+          y = doc.y + 1;
+          const meta = [o.colonyCount && `Colony count: ${o.colonyCount} ${o.unit || ''}`.trim(), o.method && `Identification: ${o.method}`].filter(Boolean).join('   ·   ');
+          if (meta) { doc.fillColor(DARK).font('Helvetica').fontSize(9).text(meta, SIDE, y + 1, { width: tw }); y = doc.y + 1; }
+          if (o.remarks) { doc.fillColor('#475569').font('Helvetica').fontSize(9).text(o.remarks, SIDE, y + 1, { width: tw }); y = doc.y + 1; }
+          if (o.ast.length) {
+            y += 3;
+            const ac = [{ x: SIDE, w: tw * 0.06 }, { x: SIDE + tw * 0.06, w: tw * 0.38 }, { x: SIDE + tw * 0.44, w: tw * 0.14 }, { x: SIDE + tw * 0.58, w: tw * 0.12 }, { x: SIDE + tw * 0.70, w: tw * 0.30 }];
+            const astHead = () => {
+              doc.save().rect(SIDE, y, tw, 15).fill('#f8fafc').restore();
+              ['#', `Antibiotic${o.astMethod ? ` (${o.astMethod})` : ''}`, 'Zone (mm)', 'MIC', 'Interpretation'].forEach((h, i) => doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(h, ac[i].x + 4, y + 4, { width: ac[i].w - 6 }));
+              y += 16;
+            };
+            if (ensure(16 + 14)) testTitle(titleOf(t), true);
+            astHead();
+            o.ast.forEach((r, i) => {
+              const name = `${r.antibiotic}${r.code ? ` (${r.code})` : ''}`;
+              const h = Math.max(textHeight(name, 'Helvetica', 9, ac[1].w - 6), textHeight(r.comment ? `${sir[r.interp] || ''} - ${r.comment}` : (sir[r.interp] || ''), 'Helvetica-Bold', 9, ac[4].w - 6)) + 6;
+              if (ensure(h)) { testTitle(titleOf(t), true); astHead(); }
+              doc.fillColor(DARK).font('Helvetica').fontSize(9).text(String(i + 1), ac[0].x + 4, y + 3, { width: ac[0].w - 6 });
+              doc.text(name, ac[1].x + 4, y + 3, { width: ac[1].w - 6 });
+              doc.text(r.zone || '—', ac[2].x + 4, y + 3, { width: ac[2].w - 6 });
+              doc.text(r.mic || '—', ac[3].x + 4, y + 3, { width: ac[3].w - 6 });
+              doc.fillColor(sirColor[r.interp] || DARK).font('Helvetica-Bold').fontSize(9).text(r.comment ? `${sir[r.interp] || '—'}  ${r.comment}` : (sir[r.interp] || '—'), ac[4].x + 4, y + 3, { width: ac[4].w - 6 });
+              y += h;
+              doc.moveTo(SIDE, y).lineTo(PAGE_W - SIDE, y).lineWidth(0.5).strokeColor(LINE).stroke();
+            });
+            if (o.astStandard) { doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(`As per ${o.astStandard}`, SIDE, y + 2, { width: tw }); y = doc.y + 1; }
+          }
+        }
+        const para = (label, body) => {
+          if (!body) return;
+          const h = textHeight(body, 'Helvetica', 9, tw) + 16;
+          if (ensure(h)) testTitle(titleOf(t), true);
+          doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text(label, SIDE, y + 6, { width: tw });
+          doc.fillColor(DARK).font('Helvetica').fontSize(9).text(String(body), SIDE, doc.y + 1, { width: tw });
+          y = doc.y + 2;
+        };
+        para('Interpretation', c.interpretation);
+        para('Microbiologist Comment', c.comment);
+        if (c.organisms.some((o) => o.ast.length)) {
+          ensure(14);
+          doc.fillColor(MUTED).font('Helvetica').fontSize(8).text('S - Susceptible: likely to be inhibited at standard dose.  I - Intermediate: may respond at higher dose / exposure.  R - Resistant: not inhibited at standard dose.', SIDE, y + 6, { width: tw });
+          y = doc.y + 2;
+        }
+        const by = [c.preparedBy && `Prepared by: ${c.preparedBy}`, c.verifiedBy && `Verified by: ${c.verifiedBy}`, c.authenticatedBy && `Authenticated by: ${c.authenticatedBy}`].filter(Boolean).join('     ');
+        if (by) { ensure(14); doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(by, SIDE, y + 6, { width: tw }); y = doc.y + 2; }
+        y += 8;
+        continue; // eslint-disable-line no-continue
+      }
       // Radiology exam: Findings and Impression (text), then its pictures.
       if (t.radiology) {
         for (const [label, html] of [['FINDINGS', t.radiology.findings], ['IMPRESSION', t.radiology.impression]]) {
@@ -263,7 +380,9 @@ async function buildReportPdf(report) {
     doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(`* Test not under the scope of ${names} accreditation.`, SIDE, y + 6, { width: tw });
     y = doc.y + 2;
   }
-  const disclaimer = 'This is a system-generated report. Highlighted values are outside the normal reference range. Please correlate clinically.';
+  // No numeric values (radiology / culture only): no 'highlighted values' note.
+  const noValues = tests.every((t) => t.radiology || t.culture || t.histo);
+  const disclaimer = noValues ? 'This is a system-generated report. Please correlate clinically.' : 'This is a system-generated report. Highlighted values are outside the normal reference range. Please correlate clinically.';
   ensure(24);
   doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(disclaimer, SIDE, y + 8, { width: tw });
 

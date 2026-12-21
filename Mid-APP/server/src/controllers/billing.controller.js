@@ -209,9 +209,13 @@ async function createBill(req, res) {
 
   // Radiology tests (Test Master "Is Radiology") go to the Radiology module and
   // each needs its booked date and slot (picked with the calendar at billing).
-  const lineTests = await TestMaster.findAll({ where: { id: lines.map((l) => l.testId) }, attributes: ['id', 'testName', 'category', 'isRadiology'] });
+  const lineTests = await TestMaster.findAll({ where: { id: lines.map((l) => l.testId) }, attributes: ['id', 'testName', 'category', 'isRadiology', 'isCulture', 'isHistopathology'] });
   const radOn = await radiologyOn(clientId); // module off: they bill like any other test
   const radTests = new Map(lineTests.filter((x) => radOn && x.isRadiology).map((x) => [x.id, x]));
+  // Culture tests (Test Master "Is Culture"): after receiving they go to the Microbiology culture workflow.
+  const cultureTestIds = new Set(lineTests.filter((x) => x.isCulture && !radTests.has(x.id)).map((x) => x.id));
+  // Histopathology tests: after collection they go to the Histopathology case life cycle.
+  const histoTestIds = new Set(lineTests.filter((x) => x.isHistopathology && !x.isCulture && !radTests.has(x.id)).map((x) => x.id));
   const radSlots = req.body.radiologySlots && typeof req.body.radiologySlots === 'object' ? req.body.radiologySlots : {};
   const slotUse = new Map(); // the same bill taking one slot twice
   for (const l of lines) {
@@ -386,7 +390,8 @@ async function createBill(req, res) {
           // the Pending Collection queue waiting for a separate Collect step.
           status: manualBarcode ? 'COLLECTED' : 'PENDING_COLLECTION',
           collectedAt: manualBarcode ? new Date() : null,
-          ...wfStart(workflowOf(line.testId), !!manualBarcode),
+          // A culture test keeps the original flow up to receiving, then Microbiology - no group workflow.
+          ...(cultureTestIds.has(line.testId) ? { isCulture: true } : histoTestIds.has(line.testId) ? { isHisto: true } : wfStart(workflowOf(line.testId), !!manualBarcode)),
         }, { transaction: t });
 
         await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
@@ -492,7 +497,7 @@ async function addBillItem(req, res) {
     const workflowOf = await workflowStartsFor(clientId, [testId], t);
     const sample = await Sample.create({
       clientId, billItemId: billItem.id, locationId: bill.locationId, processingLocationId: processedAt(testId), barcode: (await nextBarcodes(clientId, 1, t))[0], status: 'PENDING_COLLECTION',
-      ...wfStart(workflowOf(testId), false),
+      ...(priceRow.TestMaster?.isCulture ? { isCulture: true } : priceRow.TestMaster?.isHistopathology ? { isHisto: true } : wfStart(workflowOf(testId), false)),
     }, { transaction: t });
     await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
     }
@@ -881,6 +886,10 @@ async function billingSettingsJson(client) {
     sampleSendActive: (await ClientTestProcessingLocation.count({ where: { clientId: client.id } })) > 0,
     // Radiology module (Chief Admin switches it on per lab): the Radiology menu and the billing calendar.
     radiologyActive: !!client.radiologyEnabled,
+    // Microbiology menu: the lab has a culture test (Test Master "Is Culture") or culture samples.
+    // Histopathology menu: the lab has a histopathology test or histopathology cases.
+    histoActive: (await TestMaster.count({ where: { clientId: client.id, isHistopathology: true } })) > 0 || (await Sample.count({ where: { clientId: client.id, isHisto: true } })) > 0,
+    cultureActive: (await TestMaster.count({ where: { clientId: client.id, isCulture: true } })) > 0 || (await Sample.count({ where: { clientId: client.id, isCulture: true } })) > 0,
     // Steps any test-group workflow uses - the menu shows those step screens.
     workflowStepsInUse: [...new Set((await ClientWorkflow.findAll({ where: { clientId: client.id }, attributes: ['steps'] })).flatMap((w) => w.steps || []))],
   };

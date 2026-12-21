@@ -165,6 +165,8 @@ async function listSamples(req, res) {
   const needReceive = await barcodeReceiveRequired(clientId);
   let samples = await Sample.findAll({ where, include: buildSampleIncludes(clientId), order: [['createdAt', 'DESC']] });
   if (wantStage) samples = samples.filter((s) => stageOf(s, needReceive) === wantStage && s.BillItem?.status !== 'CANCELLED');
+  // Culture tests in the Microbiology culture workflow are worked there, not on the lab screens.
+  samples = samples.filter((s) => !['CULTURE', 'HISTO'].includes(stageOf(s, needReceive)));
   const hidden = await hiddenParameterKeys(clientId);
   // Every sample's parameters get their ranges from ONE lookup (a few queries
   // in total), not one lookup per sample - each lookup is a round trip to the
@@ -377,6 +379,8 @@ async function enterResults(req, res) {
     include: [Report, { model: BillItem, include: [{ model: Bill, include: [Patient] }] }],
   });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (sample.isCulture) return res.status(400).json({ message: 'This is a culture test - its result is entered in Microbiology' });
+  if (sample.isHisto) return res.status(400).json({ message: 'This is a histopathology test - it is reported in Histopathology' });
   if (isWorkflow(sample) && ['QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(sample.currentStep)) {
     // Corrected by the reviewer before approval: the test stays at its step.
     const blocked = await workflowBlock(req, sample, sample.currentStep);
@@ -470,6 +474,8 @@ async function verifySample(req, res) {
   const { clientId } = req.user;
   const sample = await Sample.findOne({ where: { id: req.params.id, clientId }, include: [Report] });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (sample.isCulture) return res.status(400).json({ message: 'This is a culture test - it is verified in Microbiology' });
+  if (sample.isHisto) return res.status(400).json({ message: 'This is a histopathology test - it is verified in Histopathology' });
   if (sample.status !== 'RESULT_ENTERED') {
     return res.status(400).json({ message: 'Results must be entered before verification' });
   }
@@ -504,6 +510,8 @@ async function releaseSample(req, res) {
     include: [Report, { model: BillItem, include: [Bill] }],
   });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (sample.isCulture) return res.status(400).json({ message: 'This is a culture test - it is authenticated and released in Microbiology' });
+  if (sample.isHisto) return res.status(400).json({ message: 'This is a histopathology test - it is authenticated and released in Histopathology' });
   if (isWorkflow(sample)) {
     const blocked = await workflowBlock(req, sample, 'DOCTOR_APPROVAL');
     if (blocked) return res.status(400).json({ message: blocked });
@@ -543,9 +551,22 @@ async function revokeReport(req, res) {
   const blocked = revokeBlockReason(sample);
   if (blocked) return res.status(400).json({ message: blocked });
 
-  await sample.update({ status: 'VERIFIED', ...(isWorkflow(sample) ? { currentStep: 'DOCTOR_APPROVAL' } : {}) });
+  await sample.update({ status: 'VERIFIED', ...(isWorkflow(sample) ? { currentStep: 'DOCTOR_APPROVAL' } : {}), ...cultureRevoked(sample, reason.trim()) });
   await sample.Report.update({ status: 'REVOKED', revokedAt: new Date(), revokedReason: reason.trim(), revokedBy: getCurrentActor() });
   return res.json({ message: 'Report revoked' });
+}
+
+// A revoked culture report goes back to Microbiology > Authentication.
+function cultureRevoked(sample, reason) {
+  if (sample.isHisto) {
+    // A revoked histopathology report goes back to Authentication, kept as an amendment.
+    const h = sample.histo || {};
+    const entry = { at: new Date(), by: getCurrentActor(), action: 'Report revoked', remarks: reason };
+    return { histo: { ...h, stage: 'AUTHENTICATION', authenticatedAt: null, authenticatedBy: null, amendments: [...(h.amendments || []), { at: entry.at, by: entry.by, kind: 'Revoked', text: reason, status: 'Open' }], history: [...(h.history || []), entry] } };
+  }
+  if (!sample.isCulture) return {};
+  const c = sample.culture || {};
+  return { culture: { ...c, stage: 'AUTHENTICATION', authenticatedAt: null, authenticatedBy: null, history: [...(c.history || []), { at: new Date(), by: getCurrentActor(), action: 'Report revoked', remarks: reason }] } };
 }
 
 // A released report can be revoked for this many days after its release -
@@ -584,7 +605,7 @@ async function revokeReports(req, res) {
   const actor = getCurrentActor();
   await sequelize.transaction(async (transaction) => {
     for (const s of samples) {
-      await s.update({ status: 'VERIFIED', ...(isWorkflow(s) ? { currentStep: 'DOCTOR_APPROVAL' } : {}) }, { transaction });
+      await s.update({ status: 'VERIFIED', ...(isWorkflow(s) ? { currentStep: 'DOCTOR_APPROVAL' } : {}), ...cultureRevoked(s, reason) }, { transaction });
       await s.Report.update({ status: 'REVOKED', revokedAt: new Date(), revokedReason: reason, revokedBy: actor }, { transaction });
     }
   });
@@ -699,16 +720,19 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
   };
   const testJson = (s) => ({
     radiology: radiologyJson(s),
+    culture: cultureReportJson(s),
+    histo: histoReportJson(s),
     testName: s.BillItem.TestMaster.testName,
     testCode: s.BillItem.TestMaster.testCode,
     // This client's own specimen if it set one, else Chief Admin's - printed in bold under the test's results.
     sampleType: s.isRadiology ? null : (specimenByTestId.get(s.BillItem.TestMaster.id) || s.BillItem.TestMaster.sampleType || null),
-    interpretation: s.isRadiology ? null : s.BillItem.TestMaster.interpretation,
+    interpretation: s.isRadiology || s.isCulture || s.isHisto ? null : s.BillItem.TestMaster.interpretation,
     barcode: s.barcode,
     collectedAt: s.collectedAt,
     releasedAt: s.Report.releasedAt,
-    accessionNo: s.accessionNo || null,
-    grossing: s.grossing?.description ? { description: s.grossing.description, pieces: s.grossing.pieces, cassettes: s.grossing.cassettes, sizeWeight: s.grossing.sizeWeight } : null,
+    // Histopathology cases print these inside their own section (histo).
+    accessionNo: s.isHisto ? null : (s.accessionNo || null),
+    grossing: !s.isHisto && s.grossing?.description ? { description: s.grossing.description, pieces: s.grossing.pieces, cassettes: s.grossing.cassettes, sizeWeight: s.grossing.sizeWeight } : null,
     // Fixed at release: the accreditation logo this test was approved under (or none).
     accreditationLogoName: s.Report.accreditationLogoName || null,
     accreditationLogoPath: s.Report.accreditationLogoPath || null,
@@ -770,6 +794,88 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
     accreditations: [...new Map(groups.flatMap((g) => g.tests)
       .filter((t) => t.accreditationLogoPath)
       .map((t) => [t.accreditationLogoPath, { name: t.accreditationLogoName, logoUrl: t.accreditationLogoPath }])).values()],
+  };
+}
+
+/**
+ * A culture test on the report: growth, organisms with their antibiotic
+ * sensitivity (only the antibiotics ticked to report), remarks and who
+ * prepared / verified / authenticated it. null for any other test.
+ */
+function cultureReportJson(s) {
+  if (!s.isCulture || !s.culture) return null;
+  const c = s.culture;
+  const plain = (by) => String(by || '').replace(/\s*\([^)]*\)\s*$/, '') || null;
+  const organisms = c.growth === 'NO_GROWTH' ? [] : (c.organisms || []).filter((o) => o.name).map((o) => ({
+    name: o.name,
+    colonyCount: o.colonyCount || null,
+    unit: o.unit || null,
+    method: o.method || null,
+    remarks: o.remarks || null,
+    astMethod: o.ast?.method || null,
+    astStandard: o.ast?.standard || null,
+    ast: (o.ast?.rows || []).filter((r) => r.report !== false && r.antibiotic && (r.interp || r.zone || r.mic)).map((r) => ({
+      antibiotic: r.antibiotic, code: r.code || null, disc: r.disc || null, zone: r.zone || null, mic: r.mic || null, interp: r.interp || null, comment: r.comment || null,
+    })),
+  }));
+  return {
+    growth: c.growth || null,
+    growthLabel: ({ NO_GROWTH: 'No Growth', SIGNIFICANT: 'Significant Growth', MIXED: 'Mixed Growth' })[c.growth] || null,
+    growthType: c.growthType || null,
+    noGrowthText: c.growth === 'NO_GROWTH' ? (c.noGrowthText || null) : null,
+    media: (c.processing?.media || []).join(', ') || null,
+    incubation: [c.incubation?.temperature, c.incubation?.period, c.incubation?.atmosphere].filter(Boolean).join(', ') || null,
+    organisms,
+    interpretation: c.interpretation || null,
+    comment: c.comment || null,
+    critical: c.critical || null,
+    images: (c.images || []).slice(0, 2),
+    preparedBy: plain(c.enteredBy),
+    verifiedBy: plain(c.verifiedBy),
+    authenticatedBy: plain(c.authenticatedBy),
+  };
+}
+
+/**
+ * A histopathology case on the report: specimen, clinical history, gross,
+ * microscopic description, diagnosis, synoptic checklist, ancillary tests,
+ * comments and amendments, and who reported / verified / authenticated it.
+ */
+function histoReportJson(s) {
+  if (!s.isHisto || !s.histo) return null;
+  const h = s.histo;
+  const a = h.accession || {};
+  const g = h.gross || {};
+  const r = h.report || {};
+  const plain = (by) => String(by || '').replace(/\s*\([^)]*\)\s*$/, '') || null;
+  const size = [g.size?.l, g.size?.w, g.size?.h].filter((x) => x !== '' && x != null);
+  return {
+    accessionNo: h.accessionNo || s.accessionNo || null,
+    specimenType: a.specimenType || null,
+    site: a.site || null,
+    description: a.description || null,
+    fixation: [a.fixation, a.fixationDuration].filter(Boolean).join(', ') || null,
+    clinicalHistory: a.clinicalHistory || null,
+    provisionalDiagnosis: a.provisionalDiagnosis || null,
+    gross: g.description ? {
+      description: g.description,
+      size: size.length ? `${size.join(' x ')} cm` : null,
+      color: g.color || null,
+      consistency: g.consistency || null,
+      otherFindings: g.otherFindings || null,
+      blocks: (g.blocks || []).map((b) => ({ id: b.id, tissue: b.tissue || null, pieces: b.pieces })),
+    } : null,
+    stains: (h.staining?.stains || []).join(', ') || null,
+    microscopic: asHtml(r.microscopic) || null,
+    diagnosis: asHtml(r.diagnosis) || null,
+    synoptic: (r.synoptic || []).filter((x) => x.label && x.value),
+    ancillary: (r.ancillary || []).filter((x) => x.test && x.result),
+    comments: r.comments || null,
+    amendments: (h.amendments || []).filter((x) => x.kind === 'Amendment' && x.text).map((x) => ({ at: x.at, text: x.text })),
+    images: (h.images || []).filter((f) => f?.isImage && f.kind === 'slide').slice(0, 2).map((f) => f.url),
+    reportedBy: plain(h.reportedBy),
+    verifiedBy: plain(h.verifiedBy),
+    authenticatedBy: plain(h.authenticatedBy),
   };
 }
 

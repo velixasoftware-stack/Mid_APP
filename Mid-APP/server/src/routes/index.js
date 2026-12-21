@@ -23,6 +23,8 @@ router.use('/billing', require('./billing.routes'));
 router.use('/billing-settings', require('./billingSettings.routes'));
 router.use('/lab', require('./lab.routes'));
 router.use('/radiology', require('./radiology.routes'));
+router.use('/culture', require('./culture.routes')); // Microbiology culture workflow
+router.use('/histo', require('./histo.routes')); // Histopathology case workflow
 router.use('/report-view', require('./reportView.routes'));
 router.use('/reports', require('./report.routes'));
 router.use('/dashboard', require('./dashboard.routes')); // lab home page numbers
