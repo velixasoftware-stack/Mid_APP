@@ -99,6 +99,8 @@ export default function ClientDetail() {
       qrPaymentRequired: clientRes.data.qrPaymentRequired,
       requireBarcodeReceive: !!clientRes.data.requireBarcodeReceive,
       radiologyEnabled: !!clientRes.data.radiologyEnabled,
+      cultureEnabled: !!clientRes.data.cultureEnabled,
+      histoEnabled: !!clientRes.data.histoEnabled,
     });
     setUsers(clientRes.data.ClientUsers || []);
     setUserRoleEdits({});
@@ -488,6 +490,24 @@ export default function ClientDetail() {
               <option value="yes">On — slot booking, token, Radiology screens</option>
             </select>
           </label>
+          <label><span>Microbiology (Culture) module</span>
+            <select
+              value={form.cultureEnabled ? 'yes' : 'no'}
+              onChange={(e) => setForm((f) => ({ ...f, cultureEnabled: e.target.value === 'yes' }))}
+            >
+              <option value="no">Off — Is Culture tests follow the normal lab flow</option>
+              <option value="yes">On — culture workflow, AST, Microbiology screens</option>
+            </select>
+          </label>
+          <label><span>Histopathology module</span>
+            <select
+              value={form.histoEnabled ? 'yes' : 'no'}
+              onChange={(e) => setForm((f) => ({ ...f, histoEnabled: e.target.value === 'yes' }))}
+            >
+              <option value="no">Off — Is Histopathology tests follow the normal lab flow</option>
+              <option value="yes">On — accessioning, grossing, slides, Histopathology screens</option>
+            </select>
+          </label>
           <button type="submit">Save Changes</button>
         </form>
         {saveMessage && <p style={{ color: '#115e59' }}>{saveMessage}</p>}
@@ -708,14 +728,14 @@ export default function ClientDetail() {
           <thead>
             <tr>
               <th>Role</th>
-              {SCREEN_CATALOG.filter((s) => !s.radiology || client?.radiologyEnabled).map((s) => <th key={s.key}>{s.label}</th>)}
+              {SCREEN_CATALOG.filter((s) => (!s.radiology || client?.radiologyEnabled) && (!s.culture || client?.cultureEnabled) && (!s.histo || client?.histoEnabled)).map((s) => <th key={s.key}>{s.label}</th>)}
             </tr>
           </thead>
           <tbody>
             {roleScreenRoles.map((role) => (
               <tr key={role}>
                 <td><strong>{role}</strong></td>
-                {SCREEN_CATALOG.filter((s) => !s.radiology || client?.radiologyEnabled).map((s) => {
+                {SCREEN_CATALOG.filter((s) => (!s.radiology || client?.radiologyEnabled) && (!s.culture || client?.cultureEnabled) && (!s.histo || client?.histoEnabled)).map((s) => {
                   const inDefault = (roleScreenDefaults[role] || []).includes(s.key);
                   return (
                     <td key={s.key}>

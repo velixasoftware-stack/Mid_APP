@@ -115,9 +115,18 @@ async function radiologyOn(clientId) {
   return !!c?.radiologyEnabled;
 }
 
+/** The Chief Admin switched the Microbiology (culture) / Histopathology module on for this lab. */
+async function moduleOn(clientId, field) {
+  const { Client } = require('../models'); // eslint-disable-line global-require
+  const c = await Client.findByPk(clientId, { attributes: [field] });
+  return !!c?.[field];
+}
+const cultureOn = (clientId) => moduleOn(clientId, 'cultureEnabled');
+const histoOn = (clientId) => moduleOn(clientId, 'histoEnabled');
+
 module.exports = {
   radiologyOn,
-  DEFAULTS, istToday, modalityOf, modalitySetup, daySlots, slotsFor, slotProblem, tokenFor, toMin,
+  DEFAULTS, istToday, modalityOf, modalitySetup, daySlots, slotsFor, slotProblem, tokenFor, toMin, cultureOn, histoOn,
 };
 
 // ---------------- Report text (rich text from the report editor) ----------------

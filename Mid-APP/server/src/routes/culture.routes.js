@@ -9,7 +9,14 @@ const c = require('../controllers/culture.controller');
 const ANY = ['mb-worklist', 'mb-result', 'mb-verify', 'mb-authenticate', 'mb-setup'];
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
+const { cultureOn } = require('../utils/radiology');
+
 router.use(authenticate, requireActiveSubscription);
+// Only for labs the Chief Admin switched the Microbiology (culture) module on for.
+router.use(async (req, res, next) => {
+  if (!req.user?.clientId || !(await cultureOn(req.user.clientId))) return res.status(403).json({ message: 'The Microbiology (culture) module is not enabled for this lab' });
+  return next();
+});
 
 router.get('/summary', requireScreen(...ANY), c.summary);
 router.get('/samples', requireScreen(...ANY), c.listSamples);

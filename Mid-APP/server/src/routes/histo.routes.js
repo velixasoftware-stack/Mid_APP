@@ -9,7 +9,14 @@ const c = require('../controllers/histo.controller');
 const ANY = ['hp-worklist', 'hp-accession', 'hp-processing', 'hp-report', 'hp-verify', 'hp-authenticate'];
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
 
+const { histoOn } = require('../utils/radiology');
+
 router.use(authenticate, requireActiveSubscription);
+// Only for labs the Chief Admin switched the Histopathology module on for.
+router.use(async (req, res, next) => {
+  if (!req.user?.clientId || !(await histoOn(req.user.clientId))) return res.status(403).json({ message: 'The Histopathology module is not enabled for this lab' });
+  return next();
+});
 
 router.get('/summary', requireScreen(...ANY), c.summary);
 router.get('/cases', requireScreen(...ANY), c.listCases);

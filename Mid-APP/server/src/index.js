@@ -225,6 +225,8 @@ async function start() {
     // Barcode Received step (per client) - see Client.requireBarcodeReceive.
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "requireBarcodeReceive" BOOLEAN NOT NULL DEFAULT false',
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "radiologyEnabled" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE client ADD COLUMN IF NOT EXISTS "cultureEnabled" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE client ADD COLUMN IF NOT EXISTS "histoEnabled" BOOLEAN NOT NULL DEFAULT false',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedAt" TIMESTAMPTZ',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedBy" VARCHAR(255)',
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "barcodePrefix" VARCHAR(3)',

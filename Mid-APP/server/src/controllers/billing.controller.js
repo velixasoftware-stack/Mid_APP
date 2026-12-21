@@ -3,7 +3,7 @@ const {
   sequelize, Bill, BillItem, Refund, BillDiscount, DuePayment, ClientTestPrice, TestMaster, Sample, Report, Patient, ClientWorkflow,
   ReferralDoctor, Client, Payor, PayorTestPrice, ClientTestShortName, Package, PayorInvoice, PayorInvoiceItem, ClientLocation, ClientTestProcessingLocation, RadiologyOrder,
 } = require('../models');
-const { modalityOf, slotProblem, tokenFor, radiologyOn } = require('../utils/radiology');
+const { modalityOf, slotProblem, tokenFor, radiologyOn, cultureOn, histoOn } = require('../utils/radiology');
 const { locationWhere, sessionLocationId, applyLocationPrices, processingLocationsFor, barcodeReceiveRequired } = require('../utils/location');
 const { workflowFor, startFields, nextStep } = require('../utils/workflow');
 
@@ -213,9 +213,12 @@ async function createBill(req, res) {
   const radOn = await radiologyOn(clientId); // module off: they bill like any other test
   const radTests = new Map(lineTests.filter((x) => radOn && x.isRadiology).map((x) => [x.id, x]));
   // Culture tests (Test Master "Is Culture"): after receiving they go to the Microbiology culture workflow.
-  const cultureTestIds = new Set(lineTests.filter((x) => x.isCulture && !radTests.has(x.id)).map((x) => x.id));
+  // Only when the Chief Admin switched the module on for this lab; else they follow the normal lab flow.
+  const culOn = await cultureOn(clientId);
+  const hpOn = await histoOn(clientId);
+  const cultureTestIds = new Set(lineTests.filter((x) => culOn && x.isCulture && !radTests.has(x.id)).map((x) => x.id));
   // Histopathology tests: after collection they go to the Histopathology case life cycle.
-  const histoTestIds = new Set(lineTests.filter((x) => x.isHistopathology && !x.isCulture && !radTests.has(x.id)).map((x) => x.id));
+  const histoTestIds = new Set(lineTests.filter((x) => hpOn && x.isHistopathology && !cultureTestIds.has(x.id) && !radTests.has(x.id)).map((x) => x.id));
   const radSlots = req.body.radiologySlots && typeof req.body.radiologySlots === 'object' ? req.body.radiologySlots : {};
   const slotUse = new Map(); // the same bill taking one slot twice
   for (const l of lines) {
@@ -497,7 +500,7 @@ async function addBillItem(req, res) {
     const workflowOf = await workflowStartsFor(clientId, [testId], t);
     const sample = await Sample.create({
       clientId, billItemId: billItem.id, locationId: bill.locationId, processingLocationId: processedAt(testId), barcode: (await nextBarcodes(clientId, 1, t))[0], status: 'PENDING_COLLECTION',
-      ...(priceRow.TestMaster?.isCulture ? { isCulture: true } : priceRow.TestMaster?.isHistopathology ? { isHisto: true } : wfStart(workflowOf(testId), false)),
+      ...(priceRow.TestMaster?.isCulture && await cultureOn(clientId) ? { isCulture: true } : priceRow.TestMaster?.isHistopathology && await histoOn(clientId) ? { isHisto: true } : wfStart(workflowOf(testId), false)),
     }, { transaction: t });
     await Report.create({ sampleId: sample.id, status: 'PENDING' }, { transaction: t });
     }
@@ -886,10 +889,9 @@ async function billingSettingsJson(client) {
     sampleSendActive: (await ClientTestProcessingLocation.count({ where: { clientId: client.id } })) > 0,
     // Radiology module (Chief Admin switches it on per lab): the Radiology menu and the billing calendar.
     radiologyActive: !!client.radiologyEnabled,
-    // Microbiology menu: the lab has a culture test (Test Master "Is Culture") or culture samples.
-    // Histopathology menu: the lab has a histopathology test or histopathology cases.
-    histoActive: (await TestMaster.count({ where: { clientId: client.id, isHistopathology: true } })) > 0 || (await Sample.count({ where: { clientId: client.id, isHisto: true } })) > 0,
-    cultureActive: (await TestMaster.count({ where: { clientId: client.id, isCulture: true } })) > 0 || (await Sample.count({ where: { clientId: client.id, isCulture: true } })) > 0,
+    // Microbiology / Histopathology modules (Chief Admin switches them on per lab): their menus and screens.
+    cultureActive: !!client.cultureEnabled,
+    histoActive: !!client.histoEnabled,
     // Steps any test-group workflow uses - the menu shows those step screens.
     workflowStepsInUse: [...new Set((await ClientWorkflow.findAll({ where: { clientId: client.id }, attributes: ['steps'] })).flatMap((w) => w.steps || []))],
   };
