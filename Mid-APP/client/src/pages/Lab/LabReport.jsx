@@ -58,11 +58,6 @@ function ReportHeader({ report, includeHeader, releasedAt, onImageLoad, pageLett
       {/* The report's QR code sits at the right of the patient details box (on
           every page) - scanning it opens this report online. qr = '' while the
           image is being made: an empty box of the same size keeps the layout. */}
-      {report.accreditations?.length > 0 && (
-        <div className="report-accreditations">
-          {report.accreditations.map((a) => <img key={a.logoUrl} src={a.logoUrl} alt={`${a.name} accredited`} title={a.name} onLoad={onImageLoad} />)}
-        </div>
-      )}
       <div className={`lab-report-info-box${qr != null ? ' has-qr' : ''}`}>
       <div className="lab-report-info">
         <div><span>Patient Name</span><strong>{patientLabel(patient)}</strong></div>
@@ -111,10 +106,23 @@ function ParamTableHead() {
  * that test's title + table + notes (and repeat the table head / mark it
  * "contd." when the test carries on from the previous page).
  */
-function SignatureBlock({ doctor }) {
+/** The accreditation (NABL etc.) logos, printed beside the signature. */
+function AccrLogos({ accreditations }) {
+  if (!accreditations?.length) return null;
   return (
-    <div style={{ paddingTop: 40, display: 'flex', justifyContent: 'flex-end' }}>
-      <div style={{ textAlign: 'center' }}>
+    <div className="report-accreditations">
+      {accreditations.map((a) => <img key={a.logoUrl} src={a.logoUrl} alt={`${a.name} accredited`} title={a.name} />)}
+    </div>
+  );
+}
+
+function SignatureBlock({ doctor, accreditations }) {
+  return (
+    <div className="report-sign-row">
+      <div />
+      <AccrLogos accreditations={accreditations} />
+      {doctor ? (
+      <div style={{ textAlign: 'center', justifySelf: 'end' }}>
         {doctor.signatureUrl && (
           <img src={doctor.signatureUrl} alt="Signature" style={{ height: 50, display: 'block', margin: '0 auto 4px' }} />
         )}
@@ -124,6 +132,7 @@ function SignatureBlock({ doctor }) {
           {doctor.designation && <div style={{ fontSize: 14, color: '#475569', marginTop: 2 }}>{doctor.designation}</div>}
         </div>
       </div>
+      ) : <div />}
     </div>
   );
 }
@@ -152,7 +161,7 @@ function withAccreditationMarks(data) {
   return { ...data, groups, tests: groups.flatMap((g) => g.tests), accreditationNote: anyMarked ? `* Test not under the scope of ${names} accreditation.` : null };
 }
 
-function buildUnits({ groups, trend, includeTrend, layout = 'department', accreditationNote = null }) {
+function buildUnits({ groups, trend, includeTrend, layout = 'department', accreditationNote = null, accreditations = [] }) {
   const units = [];
   const trendRows = includeTrend && trend ? trend.parameters : [];
   const trendByBarcode = new Map();
@@ -185,8 +194,9 @@ function buildUnits({ groups, trend, includeTrend, layout = 'department', accred
       rows.forEach((r) => placed.add(r));
       addTestUnits(units, t, testIdx++, rows);
     });
-    if (sec.doctor) {
-      units.push({ key: `${sec.id}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={sec.doctor} /> });
+    // The signature, with the accreditation logos beside it (logos alone when no one signed).
+    if (sec.doctor || accreditations.length) {
+      units.push({ key: `${sec.id}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={sec.doctor} accreditations={accreditations} /> });
     }
     // Tag the section's pieces, so a page its tests carry over onto repeats the group name at its top.
     units.slice(start).forEach((u) => { u.headKey = headKey; u.groupName = sec.name || null; });
@@ -776,6 +786,7 @@ export default function LabReport({ publicToken, embedded } = {}) {
     includeTrend,
     layout,
     accreditationNote: report.accreditationNote,
+    accreditations: report.accreditations || [],
   }) : []), [report, trend, includeTrend, layout]);
 
   // Measures every unit at the printed page's exact width (in a hidden copy)

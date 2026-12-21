@@ -111,15 +111,6 @@ async function buildReportPdf(report) {
       if (line) doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(line, SIDE, doc.y + 2, { width: PAGE_W - 2 * SIDE });
     }
     y = topMargin;
-    if (accrImages.length) {
-      let x = PAGE_W - SIDE;
-      for (const img of accrImages) {
-        x -= 62;
-        try { doc.image(img, x, y, { fit: [58, 30], align: 'right', valign: 'center' }); } catch { /* unreadable logo */ }
-        x -= 6;
-      }
-      y += 34;
-    }
     // Patient details box - two columns, as on the printed report.
     const rows = [
       ['Patient Name', `${patient?.title ? `${patient.title} ` : ''}${patient?.name || ''}`, 'Order ID', bill.billNo],
@@ -360,13 +351,29 @@ async function buildReportPdf(report) {
       if (t.remarks && String(t.remarks).trim()) block('Remarks', t.remarks);
       y += 8;
     }
-    // The group's signature, bottom right of its last page section.
+    // The group's signature, bottom right of its last page section - with the
+    // accreditation (NABL etc.) logos beside it, in the middle of that row.
+    const drawAccr = (top, h) => {
+      if (!accrImages.length) return;
+      const w = accrImages.length * 62 + (accrImages.length - 1) * 6;
+      let ax = (PAGE_W - w) / 2;
+      for (const img of accrImages) {
+        try { doc.image(img, ax, top + Math.max(0, h - 40), { fit: [62, 40], align: 'center', valign: 'bottom' }); } catch { /* unreadable logo */ }
+        ax += 68;
+      }
+    };
+    if (!g.doctor && accrImages.length) {
+      ensure(50);
+      drawAccr(y + 8, 40);
+      y += 52;
+    }
     if (g.doctor) {
       const img = await signature(g.doctor.signatureUrl); // eslint-disable-line no-await-in-loop
       const h = (img ? 40 : 0) + 34 + (g.doctor.qualification ? 12 : 0);
-      ensure(h + 10);
+      ensure(Math.max(h, 44) + 10);
       const x = PAGE_W - SIDE - 170;
       y += 8;
+      drawAccr(y, h);
       if (img) { try { doc.image(img, x + 35, y, { fit: [100, 38], align: 'center' }); } catch { /* unreadable signature image */ } y += 40; }
       doc.fillColor(DARK).font('Helvetica-Bold').fontSize(11).text(g.doctor.name || '', x, y, { width: 170, align: 'center' });
       if (g.doctor.qualification) doc.fillColor('#334155').font('Helvetica').fontSize(9.5).text(g.doctor.qualification, x, doc.y + 1, { width: 170, align: 'center' });

@@ -1965,8 +1965,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #2dd4bf
 .fd-split-warn { color: #c2410c; font-weight: 700; }
 @media (max-width: 600px) { .fd-split-row { grid-template-columns: 1fr 1fr 34px; } .fd-split-row > :nth-child(3) { grid-column: 1 / 3; } }
 /* Accreditation logos (NABL etc.) on the report, top right of every page */
-.report-accreditations { display: flex; justify-content: flex-end; gap: 8px; margin: 0 0 6px; }
-.report-accreditations img { height: 42px; max-width: 90px; object-fit: contain; }
+/* The signature row: accreditation (NABL etc.) logos in the middle, the signature at the right. */
+.report-sign-row { padding-top: 40px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 12px; }
+.report-accreditations { display: flex; justify-content: center; gap: 8px; }
+.report-accreditations img { height: 56px; max-width: 110px; object-fit: contain; }
 /* Report & Branding: accreditation logos */
 .accr-list { display: grid; gap: 10px; }
 .accr-row { display: grid; grid-template-columns: 74px 1fr auto; gap: 12px; align-items: center; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; }
