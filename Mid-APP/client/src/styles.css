@@ -2980,3 +2980,13 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .pl-users td, .pl-users th { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
 .pl-off { color: #94a3b8; }
 @media (max-width: 640px) { .pp-wide { grid-column: auto; } .pp-head { padding: 10px 12px; } }
+.pm-login { border: 1px dashed #99f6e4; background: #f0fdfa; border-radius: 8px; padding: 8px 10px; }
+.pm-login-title { font-size: 13px; font-weight: 600; color: #134e4a; margin-bottom: 6px; }
+.pm-login-title small { font-weight: 400; color: #64748b; }
+.pm-login-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.pm-login-fields span { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.pm-login-fields input { width: 100%; box-sizing: border-box; }
+.pm-login-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 2px 0; }
+.pm-reset { display: inline-flex; gap: 4px; align-items: center; }
+.pm-reset input { width: 130px; padding: 4px 6px; }
+.pm-reset button, .pm-reset-btn { padding: 3px 8px; font-size: 11.5px; }

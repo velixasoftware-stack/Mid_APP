@@ -5,6 +5,7 @@ const BLANK = {
   codeMode: 'auto', code: '', name: '', qualification: '', hospital: '', contactPerson: '', billingCycle: 'MONTHLY',
   mobile: '', whatsapp: '', sameAsMobile: true, email: '', address: '',
   sendEmail: false, sendWhatsApp: false, active: true, salesUserId: '',
+  loginUsername: '', loginPassword: '', // Payor only: its Payor Portal login
 };
 
 // What differs between a Ref Doctor and a Payor; the rest of the form is shared.
@@ -38,6 +39,12 @@ export default function PartyMaster({ kind = 'doctor', onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  // Payor list: Reset Password for one of a payor's logins.
+  const [resetLogin, setResetLogin] = useState(null); // { id, username }
+  const [resetPw, setResetPw] = useState('');
+  const [resetMsg, setResetMsg] = useState({ ok: '', err: '' });
+  const editingRow = editingId ? (doctors || []).find((d) => d.id === editingId) : null;
+  const editingLogins = editingRow?.PayorUsers || [];
 
   const load = async () => {
     const [list, code] = await Promise.all([K.list(), K.next()]);
@@ -70,6 +77,17 @@ export default function PartyMaster({ kind = 'doctor', onSaved }) {
   }
   function reset() { setEditingId(null); setForm(BLANK); }
 
+  async function saveReset(u) {
+    if (resetPw.length < 6) { setResetMsg({ ok: '', err: 'Password must be at least 6 characters' }); return; }
+    try {
+      await api.put(`/masters/payor-users/${u.id}`, { password: resetPw });
+      setResetMsg({ ok: `Password reset for ${u.username}. Share the new password with the payor.`, err: '' });
+      setResetLogin(null); setResetPw('');
+    } catch (err) {
+      setResetMsg({ ok: '', err: err.response?.data?.message || 'Could not reset the password' });
+    }
+  }
+
   async function save(e) {
     e.preventDefault();
     setBusy(true); setError(''); setMessage('');
@@ -79,10 +97,11 @@ export default function PartyMaster({ kind = 'doctor', onSaved }) {
       ...(isPayor ? { contactPerson: form.contactPerson, billingCycle: form.billingCycle } : { qualification: form.qualification, hospital: form.hospital }),
       mobile: form.mobile, whatsapp: form.sameAsMobile ? form.mobile : form.whatsapp, email: form.email, address: form.address,
       sendEmail: form.sendEmail, sendWhatsApp: form.sendWhatsApp, active: form.active, salesUserId: form.salesUserId || null,
+      ...(isPayor && form.loginUsername.trim() ? { loginUsername: form.loginUsername.trim(), loginPassword: form.loginPassword } : {}),
     };
     try {
       const { data } = editingId ? await K.update(editingId, body) : await K.create(body);
-      setMessage(`${data.name} (${data[K.codeKey]}) ${editingId ? 'updated' : 'created'}.`);
+      setMessage(`${data.name} (${data[K.codeKey]}) ${editingId ? 'updated' : 'created'}.${body.loginUsername ? ` Login ${body.loginUsername} created - the payor signs in at ${window.location.origin}/payor/login` : ''}`);
       reset();
       await load();
       onSaved?.();
@@ -153,6 +172,19 @@ export default function PartyMaster({ kind = 'doctor', onSaved }) {
             <label><input type="checkbox" checked={form.sendWhatsApp} onChange={(e) => set({ sendWhatsApp: e.target.checked })} /> Is WhatsApp Required <small>(send reports on WhatsApp)</small></label>
             <label><input type="checkbox" checked={form.active} onChange={(e) => set({ active: e.target.checked })} /> Active</label>
           </div>
+          {isPayor && (editingLogins.length === 0 ? (
+            <div className="rdoc-wide pm-login">
+              <div className="pm-login-title">Payor Login <small>(optional - the payor signs in at {window.location.origin}/payor/login to book tests and print its reports)</small></div>
+              <div className="pm-login-fields">
+                <label><span>User Name</span><input value={form.loginUsername} onChange={(e) => set({ loginUsername: e.target.value })} autoComplete="off" placeholder="e.g. acmecorp" /></label>
+                <label><span>Password {form.loginUsername.trim() ? '*' : ''}</span><input type="password" value={form.loginPassword} onChange={(e) => set({ loginPassword: e.target.value })} autoComplete="new-password" placeholder="min 6 characters" required={!!form.loginUsername.trim()} minLength={6} /></label>
+              </div>
+            </div>
+          ) : (
+            <div className="rdoc-wide pm-login">
+              <div className="pm-login-title">Payor Login: <b>{editingLogins.map((u) => u.username).join(', ')}</b> <small>(reset the password from the list below)</small></div>
+            </div>
+          ))}
           <div className="rdoc-actions rdoc-wide">
             {editingId && <button type="button" className="secondary" onClick={reset}>Cancel</button>}
             <button type="submit" disabled={busy}>{busy ? 'Saving…' : editingId ? `Update ${K.title}` : `Create ${K.title}`}</button>
@@ -167,9 +199,11 @@ export default function PartyMaster({ kind = 'doctor', onSaved }) {
           <strong style={{ alignSelf: 'center' }}>{K.title}s ({doctors ? doctors.length : '…'})</strong>
           <input className="masters-search" placeholder="Search name, code, mobile, email…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
+        {resetMsg.ok && <p className="success-text">{resetMsg.ok}</p>}
+        {resetMsg.err && <p className="error-text">{resetMsg.err}</p>}
         <div className="masters-table-wrap">
           <table className="orders-table">
-            <thead><tr><th>Code</th><th>{isPayor ? 'Payor' : 'Doctor'}</th><th>Mobile</th><th>WhatsApp</th><th>Email</th><th>Reports by</th><th>Sales Person</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Code</th><th>{isPayor ? 'Payor' : 'Doctor'}</th><th>Mobile</th><th>WhatsApp</th><th>Email</th><th>Reports by</th><th>Sales Person</th>{isPayor && <th>Login User Name</th>}<th>Status</th><th /></tr></thead>
             <tbody>
               {shown.map((d) => (
                 <tr key={d.id} style={d.active === false ? { opacity: 0.6 } : undefined}>
@@ -180,11 +214,29 @@ export default function PartyMaster({ kind = 'doctor', onSaved }) {
                   <td>{d.email || '—'}</td>
                   <td>{[d.sendEmail && 'Email', d.sendWhatsApp && 'WhatsApp'].filter(Boolean).join(' + ') || '—'}</td>
                   <td>{d.salesUserId ? salesName(d.salesUserId) : '—'}</td>
+                  {isPayor && (
+                    <td>
+                      {(d.PayorUsers || []).length === 0 ? <span className="cell-sub">No login</span> : d.PayorUsers.map((u) => (
+                        <div key={u.id} className="pm-login-row">
+                          <b style={u.active ? undefined : { color: '#94a3b8' }}>{u.username}</b>{!u.active && <span className="cell-sub"> (inactive)</span>}
+                          {resetLogin?.id === u.id ? (
+                            <span className="pm-reset">
+                              <input type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} placeholder="New password" autoComplete="new-password" autoFocus />
+                              <button type="button" onClick={() => saveReset(u)}>Save</button>
+                              <button type="button" className="secondary" onClick={() => { setResetLogin(null); setResetPw(''); }}>Cancel</button>
+                            </span>
+                          ) : (
+                            <button type="button" className="pm-reset-btn" onClick={() => { setResetLogin(u); setResetPw(''); setResetMsg({ ok: '', err: '' }); }}>Reset Password</button>
+                          )}
+                        </div>
+                      ))}
+                    </td>
+                  )}
                   <td><span className={`badge ${d.active === false ? 'EXPIRED' : 'PAID'}`}>{d.active === false ? 'Inactive' : 'Active'}</span></td>
                   <td><button type="button" className="secondary" onClick={() => edit(d)}>Edit</button></td>
                 </tr>
               ))}
-              {doctors && shown.length === 0 && <tr><td colSpan={9} className="cell-sub">{doctors.length ? 'No match.' : `No ${K.title.toLowerCase()}s yet.`}</td></tr>}
+              {doctors && shown.length === 0 && <tr><td colSpan={isPayor ? 10 : 9} className="cell-sub">{doctors.length ? 'No match.' : `No ${K.title.toLowerCase()}s yet.`}</td></tr>}
             </tbody>
           </table>
         </div>

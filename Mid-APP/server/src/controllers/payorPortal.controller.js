@@ -202,24 +202,32 @@ async function listPayorUsers(req, res) {
   return res.json(users.map(userJson));
 }
 
+/** Why a new payor login can't be made with these details (null = fine). */
+async function loginProblem(clientId, { username, password, mobile }) {
+  const u = String(username || '').trim();
+  if (!USERNAME.test(u)) return 'Username: 3 to 60 letters, numbers or . _ @ -';
+  if (String(password || '').length < 6) return 'Password must be at least 6 characters';
+  if (mobile && !MOBILE.test(String(mobile).trim())) return 'Enter a 10 digit mobile number';
+  if (await PayorUser.findOne({ where: { clientId, username: { [Op.iLike]: u } } })) return `Username ${u} is already used by a payor login`;
+  return null;
+}
+
+/** Makes a payor login (details already checked with loginProblem). */
+async function makeLogin(clientId, payorId, { username, password, name, mobile }) {
+  return PayorUser.create({
+    clientId, payorId, username: String(username).trim(), name: String(name || '').trim() || null, mobile: String(mobile || '').trim() || null,
+    passwordHash: await bcrypt.hash(String(password), 10), active: true,
+  });
+}
+
 // POST /api/masters/payors/:id/users  { username, name, mobile, password }
 async function createPayorUser(req, res) {
   const { clientId } = req.user;
   const payor = await Payor.findOne({ where: { id: req.params.id, clientId } });
   if (!payor) return res.status(404).json({ message: 'Payor not found' });
-  const username = String(req.body.username || '').trim();
-  const password = String(req.body.password || '');
-  const mobile = String(req.body.mobile || '').trim() || null;
-  if (!USERNAME.test(username)) return res.status(400).json({ message: 'Username: 3 to 60 letters, numbers or . _ @ -' });
-  if (password.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters' });
-  if (mobile && !MOBILE.test(mobile)) return res.status(400).json({ message: 'Enter a 10 digit mobile number' });
-  if (await PayorUser.findOne({ where: { clientId, username: { [Op.iLike]: username } } })) {
-    return res.status(400).json({ message: `Username ${username} is already used by a payor login` });
-  }
-  const user = await PayorUser.create({
-    clientId, payorId: payor.id, username, name: String(req.body.name || '').trim() || null, mobile,
-    passwordHash: await bcrypt.hash(password, 10), active: true,
-  });
+  const problem = await loginProblem(clientId, req.body);
+  if (problem) return res.status(400).json({ message: problem });
+  const user = await makeLogin(clientId, payor.id, req.body);
   return res.status(201).json(userJson(user));
 }
 
@@ -248,5 +256,5 @@ async function updatePayorUser(req, res) {
 }
 
 module.exports = {
-  me, listTests, createBooking, listBills, reportLink, listPayorUsers, createPayorUser, updatePayorUser,
+  me, listTests, createBooking, listBills, reportLink, listPayorUsers, createPayorUser, updatePayorUser, loginProblem, makeLogin,
 };

@@ -1,12 +1,18 @@
 const XLSX = require('xlsx');
 const { Op } = require('sequelize');
-const { Payor, PayorTestPrice, TestMaster } = require('../models');
+const { Payor, PayorTestPrice, TestMaster, PayorUser } = require('../models');
 const { salesPersonProblem } = require('../utils/salesPeople');
+const { loginProblem, makeLogin } = require('./payorPortal.controller');
 
 // GET /api/masters/payors
 async function listPayors(req, res) {
   const { clientId } = req.user;
-  const payors = await Payor.findAll({ where: { clientId }, order: [['name', 'ASC']] });
+  const payors = await Payor.findAll({
+    where: { clientId },
+    // Its Payor Portal logins (usernames only - never the password).
+    include: [{ model: PayorUser, attributes: ['id', 'username', 'name', 'mobile', 'active', 'lastLoginAt'] }],
+    order: [['name', 'ASC'], [PayorUser, 'username', 'ASC']],
+  });
   return res.json(payors);
 }
 
@@ -50,6 +56,13 @@ async function payorProblem(clientId, merged, exceptId) {
   return null;
 }
 
+/** { username, password } when the form asked for a new Payor Portal login. */
+function loginFrom(body) {
+  const username = String(body.loginUsername || '').trim();
+  if (!username && !body.loginPassword) return null;
+  return { username, password: String(body.loginPassword || ''), name: String(body.contactPerson || '').trim() || null };
+}
+
 // GET /api/masters/payors/next-code
 async function getNextPayorCode(req, res) {
   return res.json({ payorCode: await nextPayorCode(req.user.clientId) });
@@ -65,7 +78,14 @@ async function createPayor(req, res) {
   if (!fields.payorCode) fields.payorCode = await nextPayorCode(clientId);
   const problem = await payorProblem(clientId, fields);
   if (problem) return res.status(400).json({ message: problem });
+  // Optional: the payor's Payor Portal login, made with the payor.
+  const login = loginFrom(req.body);
+  if (login) {
+    const lp = await loginProblem(clientId, login);
+    if (lp) return res.status(400).json({ message: lp });
+  }
   const payor = await Payor.create({ clientId, billingCycle: 'MONTHLY', ...fields });
+  if (login) await makeLogin(clientId, payor.id, { ...login, mobile: null });
   return res.status(201).json(payor);
 }
 
@@ -80,7 +100,13 @@ async function updatePayor(req, res) {
   const merged = { ...payor.toJSON(), ...fields };
   const problem = await payorProblem(clientId, { ...merged, name: fields.name, payorCode: fields.payorCode, salesUserId: fields.salesUserId }, payor.id);
   if (problem) return res.status(400).json({ message: problem });
+  const login = loginFrom(req.body);
+  if (login) {
+    const lp = await loginProblem(clientId, login);
+    if (lp) return res.status(400).json({ message: lp });
+  }
   await payor.update(fields);
+  if (login) await makeLogin(clientId, payor.id, { ...login, mobile: null });
   return res.json(payor);
 }
 
