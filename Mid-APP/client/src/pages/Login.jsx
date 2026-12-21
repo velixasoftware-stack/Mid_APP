@@ -178,7 +178,7 @@ export default function Login({ variant = 'client' }) {
         <div className="vl-wave vl-wave-2" />
 
         <div className="vl-card">
-          <img src="/login-logo.png" alt="Velixa HMS / LIMS" className="vl-logo" />
+          <img src="/velixa-software-logo.png" alt="Velixa Software Solutions Private Limited" className="vl-logo" />
           <h1 className="vl-title">{isChief ? 'Chief Admin Login' : 'Sign In to Your Lab'}</h1>
           <p className="vl-sub">{isChief ? 'Access the Chief Admin control center' : 'Access your Laboratory Management System'}</p>
 

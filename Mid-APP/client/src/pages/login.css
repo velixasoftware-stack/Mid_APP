@@ -57,7 +57,7 @@
   padding: 34px 38px 22px;
 }
 
-.vl-logo { mix-blend-mode: multiply; display: block; height: 70px; margin: 0 auto 14px; }
+.vl-logo { mix-blend-mode: multiply; display: block; height: 120px; margin: 0 auto 10px; }
 .vl-title { text-align: center; color: #134e4a; font-size: 26px; font-weight: 700; margin: 0; }
 .vl-sub { text-align: center; color: #5b6b85; font-size: 14px; margin: 6px 0 22px; }
 
@@ -190,7 +190,7 @@ html:has(.vl-login), body:has(.vl-login) { height: 100%; overflow: hidden; }
 /* Shorter windows: tighten the card so it still fits. */
 @media (max-height: 780px) {
   .vl-card { padding: 22px 32px 14px; }
-  .vl-logo { height: 54px; margin-bottom: 8px; }
+  .vl-logo { height: 90px; margin-bottom: 6px; }
   .vl-title { font-size: 22px; }
   .vl-sub { margin: 4px 0 14px; font-size: 13px; }
   .vl-form { gap: 10px; }
@@ -202,7 +202,7 @@ html:has(.vl-login), body:has(.vl-login) { height: 100%; overflow: hidden; }
 }
 @media (max-height: 640px) {
   .vl-card { padding: 16px 28px 10px; }
-  .vl-logo { height: 42px; margin-bottom: 4px; }
+  .vl-logo { height: 68px; margin-bottom: 4px; }
   .vl-title { font-size: 19px; }
   .vl-sub { margin: 2px 0 10px; }
   .vl-form { gap: 7px; }
