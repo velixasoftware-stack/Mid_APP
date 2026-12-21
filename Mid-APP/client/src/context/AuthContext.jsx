@@ -95,6 +95,13 @@ export function AuthProvider({ children }) {
     return data;
   }
 
+  // A payor's own login (the Payor Portal) - the lab is the one this URL belongs to.
+  async function loginPayor(username, password) {
+    const { data } = await api.post('/auth/payor/login', { username, password });
+    persist(data);
+    return data;
+  }
+
   // Chief Admin opening a client's app directly, without that client's
   // clientCode/password - swaps the Chief Admin session for a client one, so
   // the caller should navigate to /app right after this resolves.
@@ -140,6 +147,7 @@ export function AuthProvider({ children }) {
     clearSessionMessage,
     loginChiefAdmin,
     loginClientUser,
+    loginPayor,
     impersonateClient,
     setMyScreens,
     logout,

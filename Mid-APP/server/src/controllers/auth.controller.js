@@ -1,7 +1,9 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
 const { Op } = require('sequelize');
-const { ChiefAdmin, Client, ClientUser, Role } = require('../models');
+const {
+  ChiefAdmin, Client, ClientUser, Role, PayorUser, Payor,
+} = require('../models');
 const { SALES_ROLES } = require('../utils/roles');
 const { signToken } = require('../utils/jwt');
 const { syncClientPaymentStatus } = require('./subscription.controller');
@@ -175,6 +177,35 @@ async function clientUserLogin(req, res) {
 }
 
 
+// POST /api/auth/payor/login  { username, password }
+// The Payor Portal's own login (a separate page from the lab staff login).
+// The lab comes from the URL, as for staff; the account is a PayorUser.
+async function payorLogin(req, res) {
+  const { username, password } = req.body;
+  if (!username || !password) return res.status(400).json({ message: 'username and password are required' });
+  const client = await clientForRequest(req);
+  if (!client) return res.status(400).json({ message: 'Open your lab\'s own address to sign in (for example care.thevelixa.in)' });
+  if (!client.active) return res.status(401).json({ message: 'This lab\'s account is inactive. Please contact the lab.' });
+  const user = await PayorUser.findOne({ where: { clientId: client.id, username: { [Op.iLike]: String(username).trim() } }, include: [Payor] });
+  const ok = user && user.active && user.Payor?.active !== false && (await bcrypt.compare(password, user.passwordHash));
+  if (!ok) return res.status(401).json({ message: 'Invalid credentials' });
+  const sessionId = crypto.randomUUID();
+  await user.update({ currentSessionId: sessionId, lastLoginAt: new Date() });
+  const token = signToken({ type: 'PAYOR_USER', id: user.id, clientId: client.id, payorId: user.payorId, sessionId });
+  return res.json({
+    token,
+    user: { id: user.id, username: user.username, name: user.name || user.Payor.name, type: 'PAYOR_USER', payorId: user.payorId, payorName: user.Payor.name },
+    client: { id: client.id, subdomain: client.subdomain, clientName: client.brandingName || client.clientName },
+  });
+}
+
+/** The account table behind the signed-in session. */
+function accountModel(req) {
+  if (req.user.type === 'CHIEF_ADMIN') return ChiefAdmin;
+  if (req.user.type === 'PAYOR_USER') return PayorUser;
+  return ClientUser;
+}
+
 /**
  * Self-service password change, shared by every logged-in account (Chief
  * Admin staff and every Client role) - always requires the current password,
@@ -188,7 +219,7 @@ async function changeOwnPassword(req, res) {
     return res.status(400).json({ message: 'currentPassword and newPassword are required' });
   }
 
-  const Model = req.user.type === 'CHIEF_ADMIN' ? ChiefAdmin : ClientUser;
+  const Model = accountModel(req);
   const account = await Model.findByPk(req.user.id);
   if (!account || !(await bcrypt.compare(currentPassword, account.passwordHash))) {
     return res.status(401).json({ message: 'Current password is incorrect' });
@@ -202,7 +233,7 @@ async function changeOwnPassword(req, res) {
 // Clears the account's current session id so its token can no longer pass
 // the single-session check in auth.middleware.js, even before it expires.
 async function logout(req, res) {
-  const Model = req.user.type === 'CHIEF_ADMIN' ? ChiefAdmin : ClientUser;
+  const Model = accountModel(req);
   // The shared Chief Admin Support login: one admin logging out must not end
   // the others' sessions (it has no single session - see auth.middleware.js).
   await Model.update({ currentSessionId: null }, { where: { id: req.user.id, ...(Model === ClientUser ? { isSystemUser: false } : {}) } });
@@ -210,5 +241,5 @@ async function logout(req, res) {
 }
 
 module.exports = {
-  chiefAdminLogin, clientUserLogin, getLoginTenant, getLoginLocations, changeOwnPassword, logout,
+  chiefAdminLogin, clientUserLogin, payorLogin, getLoginTenant, getLoginLocations, changeOwnPassword, logout,
 };

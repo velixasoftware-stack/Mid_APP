@@ -2,11 +2,12 @@ const router = require('express').Router();
 const { authenticate } = require('../middleware/auth.middleware');
 const { loginLimiter, signupLimiter, locationLookupLimiter } = require('../middleware/rateLimit');
 const {
-  chiefAdminLogin, clientUserLogin, getLoginTenant, getLoginLocations, changeOwnPassword, logout,
+  chiefAdminLogin, clientUserLogin, payorLogin, getLoginTenant, getLoginLocations, changeOwnPassword, logout,
 } = require('../controllers/auth.controller');
 
 router.post('/chief-admin/login', loginLimiter, chiefAdminLogin);
 router.post('/login', loginLimiter, clientUserLogin);
+router.post('/payor/login', loginLimiter, payorLogin); // the Payor Portal's own login
 router.get('/tenant', locationLookupLimiter, getLoginTenant); // which lab this URL is
 router.get('/tenant/locations', locationLookupLimiter, getLoginLocations); // the locations a username may log in at
 // Self sign-up is switched off - new clients are created by Chief Admin only.

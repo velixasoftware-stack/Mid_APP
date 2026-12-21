@@ -77,6 +77,8 @@ function PayorMaster() {
       {/* Create / edit payors - the same form as Ref Doctors. */}
       <PartyMaster kind="payor" onSaved={loadAll} />
 
+      <PayorLogins payors={payors} />
+
       <div className="card">
         <h3>Payor Test Pricing</h3>
         <p style={{ fontSize: 13, color: '#64748b' }}>
@@ -170,6 +172,98 @@ function PayorMaster() {
           )}
           {bulkMessage && <p>{bulkMessage}</p>}
         </div>
+      )}
+    </div>
+  );
+}
+
+const NEW_LOGIN = { username: '', name: '', mobile: '', password: '' };
+
+/**
+ * The payor's own logins for the Payor Portal (/payor/login on this lab's
+ * address): the payor books tests under its name and prints its reports.
+ */
+function PayorLogins({ payors }) {
+  const [payorId, setPayorId] = useState('');
+  const [users, setUsers] = useState([]);
+  const [form, setForm] = useState(NEW_LOGIN);
+  const [msg, setMsg] = useState({ ok: '', err: '' });
+  const [resetFor, setResetFor] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+
+  function reload(id = payorId) {
+    if (!id) { setUsers([]); return; }
+    api.get(`/masters/payors/${id}/users`).then((r) => setUsers(r.data)).catch(() => setUsers([]));
+  }
+  useEffect(() => { reload(payorId); setMsg({ ok: '', err: '' }); }, [payorId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fail = (err) => setMsg({ ok: '', err: err.response?.data?.message || 'Failed' });
+
+  async function create(e) {
+    e.preventDefault();
+    try {
+      await api.post(`/masters/payors/${payorId}/users`, form);
+      setMsg({ ok: `Login ${form.username} created. The payor signs in at ${window.location.origin}/payor/login`, err: '' });
+      setForm(NEW_LOGIN);
+      reload();
+    } catch (err) { fail(err); }
+  }
+  async function update(u, body, ok) {
+    try { await api.put(`/masters/payor-users/${u.id}`, body); setMsg({ ok, err: '' }); reload(); } catch (err) { fail(err); }
+  }
+
+  return (
+    <div className="card">
+      <h3>Payor Logins</h3>
+      <p style={{ fontSize: 13, color: '#64748b' }}>
+        Give a payor its own login. The payor signs in at <b>{window.location.origin}/payor/login</b>, books tests for its
+        patients (billed to this payor at its prices - they appear in Sample Collection like any bill) and prints the
+        reports of its own bills. It sees nothing else.
+      </p>
+      <div style={{ maxWidth: 340, marginBottom: 14 }}>
+        <span style={{ display: 'block', marginBottom: 6, fontWeight: 600, fontSize: 13 }}>Payor</span>
+        <SearchSelect options={payors.map((p) => ({ value: p.id, label: p.name }))} value={payorId} onChange={setPayorId} placeholder="Search payor…" />
+      </div>
+      {payorId && (
+        <>
+          <form onSubmit={create} className="form-grid" style={{ alignItems: 'end' }}>
+            <label><span>Username *</span><input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} required /></label>
+            <label><span>Name</span><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label><span>Mobile</span><input value={form.mobile} maxLength={10} onChange={(e) => setForm({ ...form, mobile: e.target.value })} /></label>
+            <label><span>Password * (min 6)</span><input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required autoComplete="new-password" /></label>
+            <div><button type="submit">Create Login</button></div>
+          </form>
+          {msg.ok && <p className="success-text">{msg.ok}</p>}
+          {msg.err && <p className="error-text">{msg.err}</p>}
+          {users.length === 0 ? <p style={{ fontSize: 13, color: '#64748b' }}>No login for this payor yet.</p> : (
+            <table className="pl-users">
+              <thead><tr><th>Username</th><th>Name</th><th>Mobile</th><th>Status</th><th>Last login</th><th>Actions</th></tr></thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id} className={u.active ? '' : 'pl-off'}>
+                    <td><b>{u.username}</b></td>
+                    <td>{u.name || '-'}</td>
+                    <td>{u.mobile || '-'}</td>
+                    <td><span className={`badge ${u.active ? 'PAID' : 'CANCELLED'}`}>{u.active ? 'Active' : 'Inactive'}</span></td>
+                    <td>{u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'Never'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <button type="button" className="secondary" onClick={() => update(u, { active: !u.active }, u.active ? `${u.username} deactivated` : `${u.username} activated`)}>
+                        {u.active ? 'Deactivate' : 'Activate'}
+                      </button>{' '}
+                      {resetFor === u.id ? (
+                        <>
+                          <input type="password" placeholder="New password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ width: 130 }} autoComplete="new-password" />{' '}
+                          <button type="button" onClick={async () => { await update(u, { password: newPassword }, `Password reset for ${u.username}`); setResetFor(null); setNewPassword(''); }}>Save</button>{' '}
+                          <button type="button" className="secondary" onClick={() => { setResetFor(null); setNewPassword(''); }}>Cancel</button>
+                        </>
+                      ) : <button type="button" onClick={() => { setResetFor(u.id); setNewPassword(''); }}>Reset Password</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
       )}
     </div>
   );

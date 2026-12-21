@@ -1,5 +1,7 @@
 const { verifyToken } = require('../utils/jwt');
-const { ChiefAdmin, ClientUser, Client, Role, ChiefAdminRoleScreen } = require('../models');
+const {
+  ChiefAdmin, ClientUser, Client, Role, ChiefAdminRoleScreen, PayorUser, Payor,
+} = require('../models');
 const { allowedLocationIds } = require('../utils/location');
 const { runWithActor } = require('../utils/auditContext');
 const { SALES_ROLES, SALES_SCREEN_KEYS, BUILTIN_SALES_ROLE_SCREENS } = require('../utils/roles');
@@ -75,8 +77,35 @@ async function authenticate(req, res, next) {
     return runWithActor(`${user.username} (${user.Client.clientCode})`, next);
   }
 
+  if (payload.type === 'PAYOR_USER') {
+    // A payor's login opens the Payor Portal only - never a lab screen.
+    const path = (req.originalUrl || '').split('?')[0];
+    if (!PAYOR_PATHS.some((p) => path.startsWith(p))) {
+      return res.status(403).json({ message: 'This screen is not available for a payor login' });
+    }
+    const user = await PayorUser.findByPk(payload.id, { include: [Payor, Client] });
+    if (!user || !user.active || !user.Payor || user.Payor.active === false || !user.Client || !user.Client.active) {
+      return res.status(401).json({ message: 'This account is no longer active' });
+    }
+    const urlSubdomain = requestSubdomain(req);
+    if (urlSubdomain && urlSubdomain !== user.Client.subdomain) {
+      return res.status(401).json({ message: 'This login belongs to another lab. Please sign in again on this URL.' });
+    }
+    if (user.currentSessionId !== payload.sessionId) {
+      return res.status(401).json({ message: 'You have been logged out because this account signed in elsewhere' });
+    }
+    req.user = {
+      type: 'PAYOR_USER', id: user.id, clientId: user.clientId, payorId: user.payorId, username: user.username,
+      actor: `${user.username} (Payor: ${user.Payor.name})`,
+    };
+    return runWithActor(req.user.actor, next);
+  }
+
   return res.status(401).json({ message: 'Invalid token' });
 }
+
+// The only API paths a payor login may call.
+const PAYOR_PATHS = ['/api/payor-portal/', '/api/auth/change-password', '/api/auth/logout'];
 
 function requireChiefAdmin(req, res, next) {
   if (req.user?.type !== 'CHIEF_ADMIN') {

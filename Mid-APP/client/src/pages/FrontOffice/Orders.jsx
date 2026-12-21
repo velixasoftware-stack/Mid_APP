@@ -251,6 +251,7 @@ export default function Orders() {
                 <td>
                   <div className="cell-main">{b.billNo}</div>
                   <div className="cell-sub">{b.walkInDate}{auth?.client?.multiLocation && b.location ? ` · ${b.location}` : ''}</div>
+                  {b.bookedByPayor && <div className="cell-sub"><span className="badge RECEIVED" title={`Booked by the payor on the Payor Portal${b.payor ? `: ${b.payor}` : ''}`}>Payor booking</span></div>}
                 </td>
                 <td>
                   <div className="cell-main">{patientLabel(b.patient)}</div>

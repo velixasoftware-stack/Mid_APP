@@ -2939,3 +2939,44 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .hp-syn td:first-child { width: 48%; }
 .hp-syn td:first-child input { font-weight: 600; }
 .report-hp-body { padding: 4px 10px 6px; }
+
+/* ---- Payor Portal (/payor) and payor logins ---- */
+.pp-page { min-height: 100vh; background: #f1f5f9; }
+.pp-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 22px; background: linear-gradient(90deg, #0f766e, #14b8a6); color: #fff; }
+.pp-lab { font-size: 18px; font-weight: 700; }
+.pp-payor { font-size: 13px; opacity: .92; }
+.pp-user { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.pp-user button { background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.5); }
+.pp-main { max-width: 1180px; margin: 0 auto; padding: 16px; }
+.pp-book h3 { margin: 4px 0 10px; font-size: 15px; color: #134e4a; }
+.pp-book label span, .pp-filters label span, .pp-remarks span { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
+.pp-book input, .pp-book select, .pp-filters input { width: 100%; box-sizing: border-box; }
+.pp-age { display: flex; gap: 6px; }
+.pp-age input { flex: 1; min-width: 0; }
+.pp-age select { width: 96px; }
+.pp-wide { grid-column: span 2; }
+.pp-search { position: relative; max-width: 560px; margin-bottom: 10px; }
+.pp-search input { width: 100%; box-sizing: border-box; }
+.pp-matches { position: absolute; z-index: 20; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 8px 20px rgba(15,23,42,.12); max-height: 320px; overflow: auto; }
+.pp-matches button { display: flex; justify-content: space-between; gap: 10px; width: 100%; background: none; color: #0f172a; text-align: left; padding: 7px 9px; border-radius: 6px; font-weight: 400; }
+.pp-matches button:hover { background: #f0fdfa; }
+.pp-matches small { color: #64748b; }
+.pp-table th { text-align: left; background: #f8fafc; }
+.pp-table td, .pp-table th { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+.pp-total td { font-weight: 700; background: #f0fdfa; }
+.pp-x { background: #fee2e2; color: #b91c1c; padding: 3px 10px; font-size: 12px; }
+.pp-remarks { display: block; max-width: 560px; margin-top: 12px; }
+.pp-remarks input { width: 100%; box-sizing: border-box; }
+.pp-actions { margin-top: 14px; }
+.pp-actions button { padding: 9px 26px; font-size: 14px; }
+.pp-muted { color: #64748b; font-size: 12px; margin: 4px 0; }
+.pp-filters { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 8px; }
+.pp-filters .pp-grow { flex: 1; min-width: 200px; }
+.pp-scroll { overflow-x: auto; }
+.pp-test { margin-bottom: 3px; }
+.pp-new td { background: #f0fdfa; }
+.vl-inline-link { background: none; color: #0f766e; padding: 0; text-decoration: underline; font-weight: 600; }
+.vl-switch-sep { color: #cbd5e1; margin: 0 8px; }
+.pl-users td, .pl-users th { padding: 6px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+.pl-off { color: #94a3b8; }
+@media (max-width: 640px) { .pp-wide { grid-column: auto; } .pp-head { padding: 10px 12px; } }

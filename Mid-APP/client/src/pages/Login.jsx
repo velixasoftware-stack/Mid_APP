@@ -93,6 +93,8 @@ const REMEMBER_KEY = 'vl_remember_username';
  */
 export default function Login({ variant = 'client' }) {
   const isChief = variant === 'chief';
+  // variant="payor" (at /payor/login): a payor's own login - the Payor Portal.
+  const isPayor = variant === 'payor';
   const tenantKey = currentTenant();
   // { tenant, unknown, inactive } from /auth/tenant; null while loading.
   const [lab, setLab] = useState(null);
@@ -107,7 +109,7 @@ export default function Login({ variant = 'client' }) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { loginChiefAdmin, loginClientUser, sessionMessage, clearSessionMessage } = useAuth();
+  const { loginChiefAdmin, loginClientUser, loginPayor, sessionMessage, clearSessionMessage } = useAuth();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -126,7 +128,7 @@ export default function Login({ variant = 'client' }) {
   // Only the locations this username may log in at (re-read as the username is typed).
   const labLocations = lab?.tenant?.locations;
   useEffect(() => {
-    if (isChief || !labLocations || labLocations.length < 2) return undefined;
+    if (isChief || isPayor || !labLocations || labLocations.length < 2) return undefined;
     let cancelled = false;
     const name = username.trim();
     const timer = setTimeout(() => {
@@ -141,7 +143,7 @@ export default function Login({ variant = 'client' }) {
         .catch(() => {});
     }, name ? 350 : 0);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [username, labLocations, isChief]);
+  }, [username, labLocations, isChief, isPayor]);
 
   const labName = lab?.tenant?.name;
   const noLab = !isChief && lab && !lab.tenant;
@@ -157,6 +159,9 @@ export default function Login({ variant = 'client' }) {
       if (isChief) {
         await loginChiefAdmin(username, password);
         navigate('/chief-admin');
+      } else if (isPayor) {
+        await loginPayor(username, password);
+        navigate('/payor');
       } else {
         await loginClientUser(username, password, locations.length > 1 ? locationId : undefined);
         navigate('/app');
@@ -179,8 +184,8 @@ export default function Login({ variant = 'client' }) {
 
         <div className="vl-card">
           <img src="/velixa-software-logo.png" alt="Velixa Software Solutions Private Limited" className="vl-logo" />
-          <h1 className="vl-title">{isChief ? 'Chief Admin Login' : 'Sign In to Your Lab'}</h1>
-          <p className="vl-sub">{isChief ? 'Access the Chief Admin control center' : 'Access your Laboratory Management System'}</p>
+          <h1 className="vl-title">{isChief ? 'Chief Admin Login' : isPayor ? 'Payor Login' : 'Sign In to Your Lab'}</h1>
+          <p className="vl-sub">{isChief ? 'Access the Chief Admin control center' : isPayor ? 'Book tests and print reports for your patients' : 'Access your Laboratory Management System'}</p>
 
           {sessionMessage && <p className="vl-alert"><IconAlert />{sessionMessage}</p>}
 
@@ -214,7 +219,7 @@ export default function Login({ variant = 'client' }) {
                   <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Enter your username" autoComplete="username" required />
                 </div>
               </label>
-              {!isChief && locations.length === 1 && (labLocations?.length || 0) > 1 && (
+              {!isChief && !isPayor && locations.length === 1 && (labLocations?.length || 0) > 1 && (
                 <div className="vl-field">
                   <span className="vl-label">Location</span>
                   <div className="vl-input vl-readonly">
@@ -223,7 +228,7 @@ export default function Login({ variant = 'client' }) {
                   </div>
                 </div>
               )}
-              {!isChief && locations.length > 1 && (
+              {!isChief && !isPayor && locations.length > 1 && (
                 <label className="vl-field">
                   <span className="vl-label">Select Location</span>
                   <div className="vl-input">
@@ -262,7 +267,7 @@ export default function Login({ variant = 'client' }) {
               </div>
               {showForgot && (
                 <p className="vl-note">
-                  {isChief ? 'Contact Velixa support to reset the Chief Admin password.' : 'Please ask your lab administrator to reset your password.'}
+                  {isChief ? 'Contact Velixa support to reset the Chief Admin password.' : isPayor ? 'Please ask the lab to reset your payor login password.' : 'Please ask your lab administrator to reset your password.'}
                 </p>
               )}
 
@@ -272,9 +277,15 @@ export default function Login({ variant = 'client' }) {
           )}
 
           <div className="vl-switch">
-            {isChief
+            {isChief || isPayor
               ? <Link to="/">&larr; Back to lab login</Link>
-              : <Link to="/chief-admin/login">Chief Admin login &rarr;</Link>}
+              : (
+                <>
+                  <Link to="/payor/login">Payor login &rarr;</Link>
+                  <span className="vl-switch-sep">|</span>
+                  <Link to="/chief-admin/login">Chief Admin login &rarr;</Link>
+                </>
+              )}
           </div>
 
           <div className="vl-badges">

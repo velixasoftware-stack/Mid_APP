@@ -11,7 +11,7 @@ export default function ProtectedRoute({ type, roles, screens, adminOnly, childr
   const { auth } = useAuth();
 
   // Chief Admin pages send a signed-out visitor to the separate Chief Admin login.
-  const loginPath = type === 'CHIEF_ADMIN' ? '/chief-admin/login' : '/';
+  const loginPath = type === 'CHIEF_ADMIN' ? '/chief-admin/login' : type === 'PAYOR_USER' ? '/payor/login' : '/';
   if (!auth) return <Navigate to={loginPath} replace />;
   if (auth.user.type !== type) return <Navigate to={loginPath} replace />;
 

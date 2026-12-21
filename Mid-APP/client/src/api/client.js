@@ -7,7 +7,7 @@ import { currentTenant } from '../utils/tenant';
 // pointing at a backend hosted elsewhere).
 const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL || '/api' });
 
-const PUBLIC_PATHS = ['/auth/login', '/auth/chief-admin/login', '/auth/tenant'];
+const PUBLIC_PATHS = ['/auth/login', '/auth/chief-admin/login', '/auth/payor/login', '/auth/tenant'];
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');

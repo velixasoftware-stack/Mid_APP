@@ -38,6 +38,7 @@ router.use('/role-screen-defaults', require('./roleScreenDefault.routes'));
 router.use('/role-screens', require('./roleScreen.routes'));
 router.use('/client-admin', require('./clientAdmin.routes')); // the lab's own users and roles
 router.use('/payor-invoices', require('./payorInvoice.routes'));
+router.use('/payor-portal', require('./payorPortal.routes')); // a payor's own login: book + print reports
 router.use('/announcements', require('./announcement.routes'));
 
 module.exports = router;

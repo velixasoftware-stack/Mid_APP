@@ -91,7 +91,10 @@ const billIncludes = [
 // price directly - the standard price is still kept as BillItem.originalPrice
 // so a monthly Payor invoice can show the discount given.
 async function createBill(req, res) {
-  const { clientId, id: userId } = req.user;
+  const { clientId } = req.user;
+  // A Payor Portal booking has no lab user behind it (see payorPortal.controller.js).
+  const fromPayorPortal = req.user.type === 'PAYOR_USER';
+  const userId = fromPayorPortal ? null : req.user.id;
   const {
     patientId, umr, title, name, age, ageUnit, gender, mobile, email, address,
     testIds, packageIds, referredDoctorName, walkInDate, discount, paymentMode, visitAddress, transactionNumber, remarks, payorId,
@@ -330,6 +333,7 @@ async function createBill(req, res) {
     const result = await sequelize.transaction(async (t) => {
       const bill = await Bill.create({
         clientId, patientId: patient.id, createdByUserId: userId, locationId,
+        bookedByPayorUserId: fromPayorPortal ? req.user.id : null,
         referredDoctorId: doctor?.id || null,
         payorId: payor?.id || null,
         billNo: await generateBillNo(clientId, t),
@@ -801,6 +805,7 @@ async function listBills(req, res) {
     referredDoctor: b.ReferralDoctor?.name || null,
     payor: b.Payor?.name || null,
     payorId: b.payorId,
+    bookedByPayor: !!b.bookedByPayorUserId,
     postBillingDiscount: (b.BillDiscounts || []).filter((d) => !d.cancelledAt).reduce((sum, d) => sum + Number(d.amount), 0),
     discounts: (b.BillDiscounts || []).map((d) => ({
       id: d.id, amount: d.amount, mode: d.mode, reason: d.reason, cancelledAt: d.cancelledAt,

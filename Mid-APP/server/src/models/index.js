@@ -875,6 +875,8 @@ const Bill = sequelize.define('Bill', {
   // Random, unguessable code in the report's QR link (/r/<token>) - opens this
   // bill's released report without a login. Made the first time the report is opened.
   reportToken: { type: DataTypes.STRING, unique: true },
+  // Booked by the payor itself on the Payor Portal (PayorUser.id), not at the lab counter.
+  bookedByPayorUserId: { type: DataTypes.INTEGER },
   walkInDate: { type: DataTypes.DATEONLY },
   visitType: { type: DataTypes.STRING, defaultValue: 'WALK-IN' }, // IPD | OPD | WALK-IN
   priority: { type: DataTypes.STRING, defaultValue: 'ROUTINE' }, // ROUTINE | URGENT
@@ -1056,6 +1058,22 @@ const RadiologyModality = sequelize.define('RadiologyModality', {
 // Verification -> Authentication & Delivery.
 // Report templates for the radiologist (Findings + Impression), for one test,
 // one modality, or any radiology exam (both empty).
+// A payor's own login (the Payor Portal): books tests under that payor's name
+// at its negotiated prices and prints the reports of its own bills - nothing else.
+const PayorUser = sequelize.define('PayorUser', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  clientId: { type: DataTypes.INTEGER, allowNull: false },
+  payorId: { type: DataTypes.INTEGER, allowNull: false },
+  username: { type: DataTypes.STRING(60), allowNull: false },
+  name: { type: DataTypes.STRING(120) },
+  mobile: { type: DataTypes.STRING(20) },
+  passwordHash: { type: DataTypes.STRING, allowNull: false },
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  currentSessionId: { type: DataTypes.STRING },
+  lastLoginAt: { type: DataTypes.DATE },
+  ...AUDIT_FIELDS,
+}, { tableName: 'payor_user', indexes: [{ unique: true, fields: ['clientId', 'username'] }, { fields: ['payorId'] }] });
+
 const RadiologyTemplate = sequelize.define('RadiologyTemplate', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   clientId: { type: DataTypes.INTEGER, allowNull: false },
@@ -1424,6 +1442,9 @@ RadiologyOrder.belongsTo(Patient, { foreignKey: 'patientId' });
 RadiologyOrder.belongsTo(TestMaster, { foreignKey: 'testId' });
 Bill.hasMany(RadiologyOrder, { foreignKey: 'billId' });
 RadiologyTemplate.belongsTo(TestMaster, { foreignKey: 'testId' });
+Payor.hasMany(PayorUser, { foreignKey: 'payorId', onDelete: 'CASCADE' });
+PayorUser.belongsTo(Payor, { foreignKey: 'payorId' });
+PayorUser.belongsTo(Client, { foreignKey: 'clientId' });
 
 SampleBatch.hasMany(Sample, { foreignKey: 'sampleBatchId' });
 Sample.belongsTo(SampleBatch, { foreignKey: 'sampleBatchId' });
@@ -1435,6 +1456,7 @@ module.exports = {
   RadiologyModality,
   RadiologyOrder,
   RadiologyTemplate,
+  PayorUser,
   ChiefAdmin,
   NotificationSetting,
   NotificationTemplate,

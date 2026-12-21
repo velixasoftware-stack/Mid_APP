@@ -7,6 +7,7 @@ const { addTestMasterRoutes } = require('./testMasterRoutes');
 const priceCtrl = require('../controllers/clientTestPrice.controller');
 const packageCtrl = require('../controllers/package.controller');
 const payorCtrl = require('../controllers/payor.controller');
+const payorPortalCtrl = require('../controllers/payorPortal.controller');
 
 
 const upload = multer({ storage: multer.memoryStorage() });
@@ -44,5 +45,9 @@ router.put('/payors/:id/test-prices', payorCtrl.setPayorTestPrice);
 router.get('/payors/:id/test-prices/template', payorCtrl.downloadPayorPriceTemplate);
 router.post('/payors/:id/test-prices/upload/preview', upload.single('file'), payorCtrl.previewPayorPriceUpload);
 router.post('/payors/:id/test-prices/upload/commit', payorCtrl.commitPayorPriceUpload);
+// The payor's own logins for the Payor Portal.
+router.get('/payors/:id/users', payorPortalCtrl.listPayorUsers);
+router.post('/payors/:id/users', payorPortalCtrl.createPayorUser);
+router.put('/payor-users/:userId', payorPortalCtrl.updatePayorUser);
 
 module.exports = router;
