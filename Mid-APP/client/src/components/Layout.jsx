@@ -27,7 +27,7 @@ export const SCREEN_CATALOG = [
   { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL', nav: false },
   { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Tests', icon: 'clock', group: 'Laboratory' },
   // Analyser Interface module (Chief Admin): the lab's own analyser / machine result setup.
-  { key: 'analyzer-setup', to: '/app/analyzer-setup', label: 'Analyser Setup', icon: 'masters', group: 'Laboratory', analyzer: true },
+  { key: 'analyzer-setup', to: '/app/analyzer-setup', label: 'Analyser & Barcode Setup', icon: 'masters', group: 'Laboratory', analyzer: true },
   // Radiology module (tests with Test Master "Is Radiology") - shown for labs that have such tests.
   { key: 'rad-prep', to: '/app/radiology/preparation', label: 'Patient Preparation', icon: 'check', group: 'Radiology', radiology: true, nav: false },
   { key: 'rad-acquisition', to: '/app/radiology/acquisition', label: 'Image Acquisition', icon: 'lab', group: 'Radiology', radiology: true, nav: false },

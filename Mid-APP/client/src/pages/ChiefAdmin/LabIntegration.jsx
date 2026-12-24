@@ -58,7 +58,7 @@ export default function LabIntegration() {
             <p className="error-text">The Analyser Interface module is <b>off</b> for this client: the analyzer can&apos;t send results and the lab doesn&apos;t see Analyser Setup. Switch it on in the client&apos;s details (Analyser Interface module).</p>
           )}
           {tab === 'interface' && <InterfaceTab base={`/admin/lab-integration/${clientId}`} data={data} reload={load} setMessage={setMessage} setError={setError} />}
-          {tab === 'labels' && <LabelsTab clientId={clientId} data={data} reload={load} setMessage={setMessage} setError={setError} />}
+          {tab === 'labels' && <LabelsTab base={`/admin/lab-integration/${clientId}`} data={data} reload={load} setMessage={setMessage} setError={setError} />}
           {tab === 'log' && <LogTab base={`/admin/lab-integration/${clientId}`} />}
         </>
       )}
@@ -251,7 +251,7 @@ function CodeMap({ apiBase, instrument, onClose, setMessage, setError }) {
 }
 
 /* ---------------- Barcode labels ---------------- */
-function LabelsTab({ clientId, data, reload, setMessage, setError }) {
+export function LabelsTab({ base: apiBase, data, reload, setMessage, setError }) {
   const [l, setL] = useState(data.labels);
   const [printers, setPrinters] = useState(null);
   const [busy, setBusy] = useState('');
@@ -264,7 +264,7 @@ function LabelsTab({ clientId, data, reload, setMessage, setError }) {
   }
   async function save() {
     setBusy('save');
-    try { await api.put(`/admin/lab-integration/${clientId}`, { labels: l }); setMessage('Label settings saved.'); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed to save'); } finally { setBusy(''); }
+    try { await api.put(apiBase, { labels: l }); setMessage('Label settings saved.'); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed to save'); } finally { setBusy(''); }
   }
   async function testPrint() {
     setBusy('test');

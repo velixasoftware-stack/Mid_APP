@@ -22,8 +22,8 @@ const own = (fn) => (req, res) => {
 };
 
 router.get('/', own(ctrl.getConfig));
-// The lab may switch its interface on/off; label printer settings stay with Chief Admin.
-router.put('/', (req, res, next) => { req.body = { interfaceEnabled: req.body?.interfaceEnabled }; next(); }, own(ctrl.saveConfig));
+// The lab's interface on/off and its barcode label printer settings.
+router.put('/', (req, res, next) => { req.body = { interfaceEnabled: req.body?.interfaceEnabled, labels: req.body?.labels }; next(); }, own(ctrl.saveConfig));
 router.post('/api-key', own(ctrl.generateKey));
 router.post('/instruments', own(ctrl.saveInstrument));
 router.put('/instruments/:instrumentId', own(ctrl.saveInstrument));
