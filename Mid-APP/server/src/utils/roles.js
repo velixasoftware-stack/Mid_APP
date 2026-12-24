@@ -55,6 +55,7 @@ const ALL_SCREEN_KEYS = ['masters', 'payors', 'tickets', 'billing', 'orders', 'l
   'finance-all',
   // Radiology module screens.
   'rad-setup', 'rad-prep', 'rad-acquisition', 'rad-reporting', 'rad-approval', 'rad-queue', 'rad-display', 'rad-patients', 'rad-revoke',
+  'analyzer-setup', // Analyser Setup (lab's own analyzer interface) - Analyser Interface module only
   // Microbiology (culture workflow) screens.
   'mb-worklist', 'mb-result', 'mb-verify', 'mb-authenticate', 'mb-setup',
   'hp-worklist', 'hp-accession', 'hp-processing', 'hp-report', 'hp-verify', 'hp-authenticate'];

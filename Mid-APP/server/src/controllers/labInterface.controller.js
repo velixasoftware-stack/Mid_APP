@@ -31,6 +31,10 @@ async function requireInterfaceKey(req, res, next) {
   const config = await LabIntegrationConfig.findOne({ where: { apiKeyHash: sha256(key) } });
   if (!config) return res.status(401).json({ message: 'Invalid API key' });
   if (!config.interfaceEnabled) return res.status(403).json({ message: 'The analyzer interface is switched off for this lab' });
+  // The Analyser Interface module is switched per lab by Chief Admin.
+  const lab = await Client.findByPk(config.clientId, { attributes: ['id', 'active', 'analyzerEnabled'] });
+  if (!lab || !lab.active) return res.status(403).json({ message: 'This lab is inactive' });
+  if (!lab.analyzerEnabled) return res.status(403).json({ message: 'The Analyser Interface module is not enabled for this lab' });
   // Remember when the middleware last called in (at most once a minute).
   if (!config.lastContactAt || Date.now() - new Date(config.lastContactAt).getTime() > 60 * 1000) {
     config.update({ lastContactAt: new Date() }, { hooks: false }).catch(() => {});

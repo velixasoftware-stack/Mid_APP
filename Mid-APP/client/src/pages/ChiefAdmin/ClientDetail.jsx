@@ -101,6 +101,7 @@ export default function ClientDetail() {
       radiologyEnabled: !!clientRes.data.radiologyEnabled,
       cultureEnabled: !!clientRes.data.cultureEnabled,
       histoEnabled: !!clientRes.data.histoEnabled,
+      analyzerEnabled: !!clientRes.data.analyzerEnabled,
     });
     setUsers(clientRes.data.ClientUsers || []);
     setUserRoleEdits({});
@@ -508,6 +509,15 @@ export default function ClientDetail() {
               <option value="yes">On — accessioning, grossing, slides, Histopathology screens</option>
             </select>
           </label>
+          <label><span>Analyser Interface module</span>
+            <select
+              value={form.analyzerEnabled ? 'yes' : 'no'}
+              onChange={(e) => setForm((f) => ({ ...f, analyzerEnabled: e.target.value === 'yes' }))}
+            >
+              <option value="no">Off — results typed in by hand only</option>
+              <option value="yes">On — Analyser Setup screen, machine results come in automatically</option>
+            </select>
+          </label>
           <button type="submit">Save Changes</button>
         </form>
         {saveMessage && <p style={{ color: '#115e59' }}>{saveMessage}</p>}
@@ -728,14 +738,14 @@ export default function ClientDetail() {
           <thead>
             <tr>
               <th>Role</th>
-              {SCREEN_CATALOG.filter((s) => (!s.radiology || client?.radiologyEnabled) && (!s.culture || client?.cultureEnabled) && (!s.histo || client?.histoEnabled)).map((s) => <th key={s.key}>{s.label}</th>)}
+              {SCREEN_CATALOG.filter((s) => (!s.radiology || client?.radiologyEnabled) && (!s.culture || client?.cultureEnabled) && (!s.histo || client?.histoEnabled) && (!s.analyzer || client?.analyzerEnabled)).map((s) => <th key={s.key}>{s.label}</th>)}
             </tr>
           </thead>
           <tbody>
             {roleScreenRoles.map((role) => (
               <tr key={role}>
                 <td><strong>{role}</strong></td>
-                {SCREEN_CATALOG.filter((s) => (!s.radiology || client?.radiologyEnabled) && (!s.culture || client?.cultureEnabled) && (!s.histo || client?.histoEnabled)).map((s) => {
+                {SCREEN_CATALOG.filter((s) => (!s.radiology || client?.radiologyEnabled) && (!s.culture || client?.cultureEnabled) && (!s.histo || client?.histoEnabled) && (!s.analyzer || client?.analyzerEnabled)).map((s) => {
                   const inDefault = (roleScreenDefaults[role] || []).includes(s.key);
                   return (
                     <td key={s.key}>

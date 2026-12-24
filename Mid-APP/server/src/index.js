@@ -86,6 +86,8 @@ async function start() {
   await sequelize.sync(); // dev convenience; use real migrations in production
   // Sample Send arrives: samples already on their way to another location before
   // it existed count as sent, so they are not held back (once, when the column is new).
+  // Analyser Interface module arrives: labs whose analyzer interface is already on keep it (once, when the column is new).
+  const [[analyzerCol]] = await sequelize.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'client' AND column_name = 'analyzerEnabled'");
   const [[sendCol]] = await sequelize.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'sample' AND column_name = 'sentAt'");
   // sync() above never alters an already-existing table, so a column added to a model after the
   // table was first created has to be added out-of-band here — idempotent, safe to run every boot.
@@ -228,6 +230,7 @@ async function start() {
     'ALTER TABLE bill ADD COLUMN IF NOT EXISTS "bookedByPayorUserId" INTEGER',
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "cultureEnabled" BOOLEAN NOT NULL DEFAULT false',
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "histoEnabled" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE client ADD COLUMN IF NOT EXISTS "analyzerEnabled" BOOLEAN NOT NULL DEFAULT false',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedAt" TIMESTAMPTZ',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "receivedBy" VARCHAR(255)',
     'ALTER TABLE client ADD COLUMN IF NOT EXISTS "barcodePrefix" VARCHAR(3)',
@@ -254,6 +257,9 @@ async function start() {
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentBy" VARCHAR(255)',
     'CREATE INDEX IF NOT EXISTS sample_batch_id ON sample ("sampleBatchId")',
   ].join(';\n'));
+  if (!analyzerCol.n) {
+    await sequelize.query('UPDATE client SET "analyzerEnabled" = true WHERE id IN (SELECT "clientId" FROM lab_integration_config WHERE "interfaceEnabled")');
+  }
   if (!sendCol.n) {
     await sequelize.query('UPDATE sample SET "sentAt" = COALESCE("collectedAt", now()) WHERE "sentAt" IS NULL AND status <> \'PENDING_COLLECTION\' AND "processingLocationId" IS NOT NULL AND "locationId" IS NOT NULL AND "processingLocationId" <> "locationId"');
   }

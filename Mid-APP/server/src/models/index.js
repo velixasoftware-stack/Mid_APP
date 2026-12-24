@@ -165,6 +165,8 @@ const Client = sequelize.define('Client', {
   // Chief Admin. Off: no menu / screens, and those tests follow the normal lab flow.
   cultureEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   histoEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // Analyser Interface module (Chief Admin): machine results into LIMS + the lab's Analyser Setup screen.
+  analyzerEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   // 3-letter start of this client's sample barcodes (ABC0000001 ...), assigned
   // once - unique across clients (see utils/barcode.js).
   barcodePrefix: { type: DataTypes.STRING(3), unique: true },

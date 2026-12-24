@@ -897,6 +897,7 @@ async function billingSettingsJson(client) {
     // Microbiology / Histopathology modules (Chief Admin switches them on per lab): their menus and screens.
     cultureActive: !!client.cultureEnabled,
     histoActive: !!client.histoEnabled,
+    analyzerActive: !!client.analyzerEnabled, // Analyser Interface module (Chief Admin)
     // Steps any test-group workflow uses - the menu shows those step screens.
     workflowStepsInUse: [...new Set((await ClientWorkflow.findAll({ where: { clientId: client.id }, attributes: ['steps'] })).flatMap((w) => w.steps || []))],
   };

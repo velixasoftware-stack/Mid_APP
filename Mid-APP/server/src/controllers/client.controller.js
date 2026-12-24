@@ -486,7 +486,7 @@ async function updateClient(req, res) {
 
   const {
     clientName, mobile, email, address, salesPerson, marketingPersonPrice, active, allowBillCancellationRefund,
-    qrPaymentRequired, monthlyAmount: monthlyAmountOverride, requireBarcodeReceive, radiologyEnabled, cultureEnabled, histoEnabled,
+    qrPaymentRequired, monthlyAmount: monthlyAmountOverride, requireBarcodeReceive, radiologyEnabled, cultureEnabled, histoEnabled, analyzerEnabled,
   } = req.body;
 
   let subdomain = client.subdomain;
@@ -533,6 +533,7 @@ async function updateClient(req, res) {
     radiologyEnabled: typeof radiologyEnabled === 'boolean' ? radiologyEnabled : client.radiologyEnabled,
     cultureEnabled: typeof cultureEnabled === 'boolean' ? cultureEnabled : client.cultureEnabled,
     histoEnabled: typeof histoEnabled === 'boolean' ? histoEnabled : client.histoEnabled,
+    analyzerEnabled: typeof analyzerEnabled === 'boolean' ? analyzerEnabled : client.analyzerEnabled,
   });
   return res.json(client);
 }

@@ -26,6 +26,8 @@ export const SCREEN_CATALOG = [
   { key: 'wf-quality-review', to: '/app/wf/quality-review', label: 'Quality Review', icon: 'check', group: 'Workflow', step: 'QUALITY_REVIEW', nav: false },
   { key: 'wf-doctor-approval', to: '/app/wf/doctor-approval', label: 'Doctor Approval', icon: 'user', group: 'Workflow', step: 'DOCTOR_APPROVAL', nav: false },
   { key: 'pending-tests', to: '/app/pending-tests', label: 'Pending Tests', icon: 'clock', group: 'Laboratory' },
+  // Analyser Interface module (Chief Admin): the lab's own analyser / machine result setup.
+  { key: 'analyzer-setup', to: '/app/analyzer-setup', label: 'Analyser Setup', icon: 'masters', group: 'Laboratory', analyzer: true },
   // Radiology module (tests with Test Master "Is Radiology") - shown for labs that have such tests.
   { key: 'rad-prep', to: '/app/radiology/preparation', label: 'Patient Preparation', icon: 'check', group: 'Radiology', radiology: true, nav: false },
   { key: 'rad-acquisition', to: '/app/radiology/acquisition', label: 'Image Acquisition', icon: 'lab', group: 'Radiology', radiology: true, nav: false },
@@ -204,8 +206,9 @@ export function useScreenCatalog() {
   const [radOn, setRadOn] = useState(false);
   const [cultureOn, setCultureOn] = useState(false);
   const [histoOn, setHistoOn] = useState(false);
-  useEffect(() => { api.get('/billing-settings').then((r) => { setRadOn(!!r.data.radiologyActive); setCultureOn(!!r.data.cultureActive); setHistoOn(!!r.data.histoActive); }).catch(() => {}); }, []);
-  return SCREEN_CATALOG.filter((s) => (!s.radiology || radOn) && (!s.culture || cultureOn) && (!s.histo || histoOn));
+  const [analyzerOn, setAnalyzerOn] = useState(false);
+  useEffect(() => { api.get('/billing-settings').then((r) => { setRadOn(!!r.data.radiologyActive); setCultureOn(!!r.data.cultureActive); setHistoOn(!!r.data.histoActive); setAnalyzerOn(!!r.data.analyzerActive); }).catch(() => {}); }, []);
+  return SCREEN_CATALOG.filter((s) => (!s.radiology || radOn) && (!s.culture || cultureOn) && (!s.histo || histoOn) && (!s.analyzer || analyzerOn));
 }
 
 export const DEFAULT_ROLE_SCREENS = {
@@ -348,10 +351,12 @@ export function AppLayout() {
   const [radiologyOn, setRadiologyOn] = useState(false); // Chief Admin switched the Radiology module on
   const [cultureOn, setCultureOn] = useState(false); // the lab has culture tests (Microbiology)
   const [histoOn, setHistoOn] = useState(false); // the lab has histopathology tests
+  const [analyzerOn, setAnalyzerOn] = useState(false); // Chief Admin switched the Analyser Interface module on
   const links = getNavLinks(auth?.user)
     .filter((l) => !l.radiology || radiologyOn) // the lab's Radiology module (Chief Admin)
     .filter((l) => !l.culture || cultureOn) // Microbiology: the lab has culture tests
     .filter((l) => !l.histo || histoOn) // Histopathology: the lab has histopathology tests
+    .filter((l) => !l.analyzer || analyzerOn) // the lab's Analyser Interface module (Chief Admin)
     .filter((l) => l.key !== 'barcode-receive' || needReceive || stepsInUse.includes('BARCODE_RECEIVE'))
     .filter((l) => !l.step || stepsInUse.includes(l.step));
   // Collapsed = icons only; remembered on this computer.
@@ -407,7 +412,7 @@ export function AppLayout() {
     // Re-read this user's own screens: a role may have changed since login.
     api.get('/role-screens/mine').then((r) => setMyScreens(r.data)).catch(() => {});
     const loadReceive = () => api.get('/billing-settings')
-      .then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setStepsInUse(r.data.workflowStepsInUse || []); setRadiologyOn(!!r.data.radiologyActive); setCultureOn(!!r.data.cultureActive); setHistoOn(!!r.data.histoActive); }).catch(() => {});
+      .then((r) => { setNeedReceive(!!(r.data.barcodeReceiveActive ?? r.data.requireBarcodeReceive)); setStepsInUse(r.data.workflowStepsInUse || []); setRadiologyOn(!!r.data.radiologyActive); setCultureOn(!!r.data.cultureActive); setHistoOn(!!r.data.histoActive); setAnalyzerOn(!!r.data.analyzerActive); }).catch(() => {});
     loadReceive();
     // Orders > Settings turned the Barcode Received step on/off: update the menu now.
     window.addEventListener('vl-settings-changed', loadReceive);

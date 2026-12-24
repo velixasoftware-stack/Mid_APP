@@ -54,9 +54,12 @@ export default function LabIntegration() {
           <div className="status-tabs" style={{ marginBottom: 10 }}>
             {TABS.map(([k, l]) => <button key={k} type="button" className={`status-tab ${tab === k ? 'active' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
           </div>
-          {tab === 'interface' && <InterfaceTab clientId={clientId} data={data} reload={load} setMessage={setMessage} setError={setError} />}
+          {!data.client?.analyzerEnabled && tab !== 'labels' && (
+            <p className="error-text">The Analyser Interface module is <b>off</b> for this client: the analyzer can&apos;t send results and the lab doesn&apos;t see Analyser Setup. Switch it on in the client&apos;s details (Analyser Interface module).</p>
+          )}
+          {tab === 'interface' && <InterfaceTab base={`/admin/lab-integration/${clientId}`} data={data} reload={load} setMessage={setMessage} setError={setError} />}
           {tab === 'labels' && <LabelsTab clientId={clientId} data={data} reload={load} setMessage={setMessage} setError={setError} />}
-          {tab === 'log' && <LogTab clientId={clientId} />}
+          {tab === 'log' && <LogTab base={`/admin/lab-integration/${clientId}`} />}
         </>
       )}
     </div>
@@ -64,30 +67,30 @@ export default function LabIntegration() {
 }
 
 /* ---------------- Analyzer interface ---------------- */
-function InterfaceTab({ clientId, data, reload, setMessage, setError }) {
+export function InterfaceTab({ base: apiBase, data, reload, setMessage, setError }) {
   const [newKey, setNewKey] = useState('');
   const [form, setForm] = useState(null); // instrument being added/edited
   const [mapFor, setMapFor] = useState(null); // instrument whose codes are open
   const base = `${String(api.defaults.baseURL || '/api').replace(/\/+$/, '').replace(/^\/api$/, `${window.location.origin}/api`)}/interface/v1`;
 
   async function toggle(enabled) {
-    try { await api.put(`/admin/lab-integration/${clientId}`, { interfaceEnabled: enabled }); setMessage(`Analyzer interface ${enabled ? 'switched on' : 'switched off'}.`); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed'); }
+    try { await api.put(apiBase, { interfaceEnabled: enabled }); setMessage(`Analyzer interface ${enabled ? 'switched on' : 'switched off'}.`); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed'); }
   }
   async function genKey() {
     if (data.interface.apiKeyHint && !window.confirm('Generate a new API key? The current key stops working immediately - update the middleware with the new one.')) return;
-    try { const { data: d } = await api.post(`/admin/lab-integration/${clientId}/api-key`); setNewKey(d.apiKey); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed'); }
+    try { const { data: d } = await api.post(`${apiBase}/api-key`); setNewKey(d.apiKey); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed'); }
   }
   async function saveInstrument(e) {
     e.preventDefault();
     try {
-      if (form.id) await api.put(`/admin/lab-integration/${clientId}/instruments/${form.id}`, form);
-      else await api.post(`/admin/lab-integration/${clientId}/instruments`, form);
+      if (form.id) await api.put(`${apiBase}/instruments/${form.id}`, form);
+      else await api.post(`${apiBase}/instruments`, form);
       setForm(null); setMessage('Instrument saved.'); reload();
     } catch (err) { setError(err.response?.data?.message || 'Failed to save instrument'); }
   }
   async function removeInstrument(i) {
     if (!window.confirm(`Remove ${i.name} and its code map?`)) return;
-    try { await api.delete(`/admin/lab-integration/${clientId}/instruments/${i.id}`); setMessage(`${i.name} removed.`); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed'); }
+    try { await api.delete(`${apiBase}/instruments/${i.id}`); setMessage(`${i.name} removed.`); reload(); } catch (err) { setError(err.response?.data?.message || 'Failed'); }
   }
 
   return (
@@ -168,20 +171,20 @@ function InterfaceTab({ clientId, data, reload, setMessage, setError }) {
         </div>
       </div>
 
-      {mapFor && <CodeMap clientId={clientId} instrument={mapFor} onClose={() => { setMapFor(null); reload(); }} setMessage={setMessage} setError={setError} />}
+      {mapFor && <CodeMap apiBase={apiBase} instrument={mapFor} onClose={() => { setMapFor(null); reload(); }} setMessage={setMessage} setError={setError} />}
     </>
   );
 }
 
-function CodeMap({ clientId, instrument, onClose, setMessage, setError }) {
+function CodeMap({ apiBase, instrument, onClose, setMessage, setError }) {
   const [tests, setTests] = useState(null);
   const [search, setSearch] = useState('');
   const [onlyMapped, setOnlyMapped] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.get(`/admin/lab-integration/${clientId}/instruments/${instrument.id}/codes`).then((r) => setTests(r.data.tests)).catch((err) => setError(err.response?.data?.message || 'Failed to load codes'));
-  }, [clientId, instrument.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    api.get(`${apiBase}/instruments/${instrument.id}/codes`).then((r) => setTests(r.data.tests)).catch((err) => setError(err.response?.data?.message || 'Failed to load codes'));
+  }, [apiBase, instrument.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setTestCode = (id, v) => setTests((ts) => ts.map((t) => (t.id === id ? { ...t, analyzerCode: v } : t)));
   const setParamCode = (tid, pid, v) => setTests((ts) => ts.map((t) => (t.id === tid ? { ...t, parameters: t.parameters.map((p) => (p.id === pid ? { ...p, analyzerCode: v } : p)) } : t)));
@@ -195,7 +198,7 @@ function CodeMap({ clientId, instrument, onClose, setMessage, setError }) {
   async function save() {
     setBusy(true);
     try {
-      const { data } = await api.put(`/admin/lab-integration/${clientId}/instruments/${instrument.id}/codes`, {
+      const { data } = await api.put(`${apiBase}/instruments/${instrument.id}/codes`, {
         tests: tests.map((t) => ({ id: t.id, analyzerCode: t.analyzerCode })),
         parameters: tests.flatMap((t) => t.parameters.map((p) => ({ id: p.id, analyzerCode: p.analyzerCode }))),
       });
@@ -322,10 +325,10 @@ function LabelsTab({ clientId, data, reload, setMessage, setError }) {
 }
 
 /* ---------------- Log ---------------- */
-function LogTab({ clientId }) {
+export function LogTab({ base: apiBase }) {
   const [rows, setRows] = useState([]);
-  const load = () => api.get(`/admin/lab-integration/${clientId}/logs`).then((r) => setRows(r.data)).catch(() => {});
-  useEffect(() => { load(); }, [clientId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const load = () => api.get(`${apiBase}/logs`).then((r) => setRows(r.data)).catch(() => {});
+  useEffect(() => { load(); }, [apiBase]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="card">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

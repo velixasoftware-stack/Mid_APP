@@ -24,7 +24,7 @@ async function getOrCreate(clientId) {
   return cfg;
 }
 async function clientOr404(req, res) {
-  const client = await Client.findByPk(req.params.clientId, { attributes: ['id', 'clientCode', 'clientName'] });
+  const client = await Client.findByPk(req.params.clientId, { attributes: ['id', 'clientCode', 'clientName', 'analyzerEnabled'] });
   if (!client) { res.status(404).json({ message: 'Client not found' }); return null; }
   return client;
 }

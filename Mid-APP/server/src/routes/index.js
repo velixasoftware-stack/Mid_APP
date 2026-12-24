@@ -16,6 +16,7 @@ router.use('/doctor-commission', require('./doctorCommission.routes'));
 router.use('/admin/client-notifications', require('./clientNotification.routes'));
 router.use('/interface/v1', require('./labInterface.routes')); // analyzer middleware (API key)
 router.use('/admin/lab-integration', require('./labIntegration.routes'));
+router.use('/analyzer-setup', require('./analyzerSetup.routes')); // the lab's own Analyser Setup (module on)
 router.use('/chief-admin-users', require('./chiefAdminUser.routes'));
 router.use('/patients', require('./patient.routes'));
 router.use('/doctors', require('./doctor.routes'));

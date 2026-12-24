@@ -54,6 +54,7 @@ import RadSetup from './pages/Radiology/RadSetup';
 import Radiology from './pages/Radiology/Radiology';
 import Microbiology from './pages/Microbiology/Microbiology';
 import CultureSetup from './pages/Microbiology/CultureSetup';
+import AnalyzerSetup from './pages/Lab/AnalyzerSetup';
 import Histopathology from './pages/Histopathology/Histopathology';
 import PayorInvoiceView from './pages/Manager/PayorInvoiceView';
 import TestParameters from './pages/Manager/TestParameters';
@@ -124,6 +125,7 @@ export default function App() {
         <Route path="microbiology" element={<ProtectedRoute type="CLIENT_USER" screens={['mb-worklist', 'mb-result', 'mb-verify', 'mb-authenticate']}><Microbiology /></ProtectedRoute>} />
         {/* Histopathology: the case life cycle; its screens are tabs (?step=WORKLIST|ACCESSION|PROCESSING|REPORT). */}
         <Route path="histopathology" element={<ProtectedRoute type="CLIENT_USER" screens={['hp-worklist', 'hp-accession', 'hp-processing', 'hp-report', 'hp-verify', 'hp-authenticate']}><Histopathology /></ProtectedRoute>} />
+        <Route path="analyzer-setup" element={<ProtectedRoute type="CLIENT_USER" screens={['analyzer-setup']}><AnalyzerSetup /></ProtectedRoute>} />
         <Route path="microbiology/setup" element={<ProtectedRoute type="CLIENT_USER" screens={['mb-setup']}><CultureSetup /></ProtectedRoute>} />
         <Route path="radiology/setup" element={<ProtectedRoute type="CLIENT_USER" screens={['rad-setup']}><RadSetup /></ProtectedRoute>} />
         {/* Test-group workflow step screens */}
