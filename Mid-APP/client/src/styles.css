@@ -3006,3 +3006,12 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
   .hp-report-detail > .hp-report-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -6px; padding: 0 6px; overscroll-behavior: contain; }
   .hp-report-detail > .mb-bottom { flex-shrink: 0; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
 }
+
+/* Histopathology report: arrow on the case card's left edge hides / shows the case list */
+.hp-report-detail, .hp-report-detail:has(table) { position: relative; overflow: visible; }
+.hp-list-toggle { right: auto; left: -14px; }
+@media (min-width: 1101px) {
+  .mb-grid.hp-list-hidden { grid-template-columns: 1fr; }
+  .mb-grid.hp-list-hidden > .mb-list { display: none; }
+}
+@media (max-width: 1100px) { .hp-list-toggle { display: none; } }

@@ -91,6 +91,10 @@ export default function HistoReport({ initialId }) {
 
   // Fit the case card to the space left on screen, so only its middle part scrolls.
   const detailRef = useRef(null);
+  // Hide the case list (arrow on the card's edge, like the menu) to give the report the full width.
+  const [listHidden, setListHidden] = useState(() => localStorage.getItem('vl_hp_list_hidden') === '1');
+  const toggleList = () => setListHidden((v) => { localStorage.setItem('vl_hp_list_hidden', v ? '0' : '1'); return !v; });
+  const hideList = listHidden && !!sel;
   useLayoutEffect(() => {
     const fit = () => {
       const el = detailRef.current; if (!el) return;
@@ -99,7 +103,7 @@ export default function HistoReport({ initialId }) {
     };
     fit(); window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
-  }, [d]);
+  }, [d, hideList]);
 
   const atReview = d?.stage === 'REVIEW';
   const atVerify = d?.stage === 'VERIFICATION';
@@ -136,13 +140,21 @@ export default function HistoReport({ initialId }) {
           {FILTERS.map(([k, label]) => <button key={k} type="button" className={filter === k ? 'on' : ''} onClick={() => { setFilter(k); setSel(null); }}>{label}{k !== 'DONE' ? <b>{counts[k]}</b> : null}</button>)}
         </div>
       </div>
-      <div className="mb-grid mb-grid-narrow">
+      <div className={`mb-grid mb-grid-narrow${hideList ? ' hp-list-hidden' : ''}`}>
         <div className="card mb-list">
           <h3 className="mb-sec">📋 {FILTERS.find(([k]) => k === filter)[1]} ({rows.length})</h3>
           <ListFilters list={list} showDates={filter === 'DONE'} />
           <CaseTable list={list} rows={rows} selectedId={sel?.id} onSelect={setSel} columns="short" empty={filter === 'DONE' ? 'No reports released on these dates.' : 'Nothing waiting here.'} />
         </div>
         <div className="card mb-detail hp-report-detail" ref={detailRef}>
+          {sel && (
+            <button type="button" className="lab-edge-toggle hp-list-toggle" onClick={toggleList}
+              aria-label={hideList ? 'Show case list' : 'Hide case list'} title={hideList ? 'Show case list' : 'Hide case list'}>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                {hideList ? <path d="M6 6l6 6-6 6M12 6l6 6-6 6" /> : <path d="M18 6l-6 6 6 6M12 6l-6 6 6 6" />}
+              </svg>
+            </button>
+          )}
           {msg && <p className={msg.ok ? 'mb-ok' : 'error-text'}>{msg.text}</p>}
           {!d && <p className="cell-sub">Select a case on the left to review its slides and write or check the report.</p>}
           {d && r && (
