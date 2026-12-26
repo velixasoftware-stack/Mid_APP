@@ -22,6 +22,15 @@ router.get('/summary', requireScreen(...ANY), c.summary);
 router.get('/cases', requireScreen(...ANY), c.listCases);
 router.get('/cases/:id', requireScreen(...ANY), c.getCase);
 router.put('/cases/:id/assign', requireScreen('hp-worklist', 'hp-accession', 'hp-report'), c.assign);
+router.put('/cases/:id/specimen', requireScreen('hp-worklist', 'hp-accession'), c.editSpecimen);
+// Saved pathologists (with their department) and the departments.
+const MANAGE = ['hp-worklist', 'hp-accession', 'hp-report'];
+router.get('/departments', requireScreen(...ANY), c.listDepartments);
+router.post('/departments', requireScreen(...MANAGE), c.saveDepartment);
+router.put('/departments/:id', requireScreen(...MANAGE), c.saveDepartment);
+router.get('/pathologists', requireScreen(...ANY), c.listPathologists);
+router.post('/pathologists', requireScreen(...MANAGE), c.savePathologist);
+router.put('/pathologists/:id', requireScreen(...MANAGE), c.savePathologist);
 router.post('/cases/:id/accession', requireScreen('hp-accession'), c.accession);
 router.post('/cases/:id/gross', requireScreen('hp-accession'), c.gross);
 router.post('/cases/:id/bench', requireScreen('hp-processing'), c.bench);

@@ -2746,7 +2746,7 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .mb-form { border: 1px solid #bfdbfe; background: #f5f9ff; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
 .mb-form h4 { margin: 0 0 8px; font-size: 14px; color: #1e3a8a; }
 .mb-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 8px; }
-.mb-fields label, .mb-full { display: flex; flex-direction: column; gap: 3px; margin: 0; font-size: 12px; font-weight: 600; color: #334155; }
+.mb-fields label, .mb-fields .mb-field, .mb-full { display: flex; flex-direction: column; gap: 3px; margin: 0; font-size: 12px; font-weight: 600; color: #334155; }
 .mb-full textarea, .mb-full input { width: 100%; font-weight: 400; }
 .mb-span2 { grid-column: span 2; }
 .mb-span3 { grid-column: span 3; }
@@ -2992,3 +2992,16 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .pm-reset { display: inline-flex; gap: 4px; align-items: center; }
 .pm-reset input { width: 130px; padding: 4px 6px; }
 .pm-reset button, .pm-reset-btn { padding: 3px 8px; font-size: 11.5px; }
+/* Histopathology: pathologist picker (saved list + add doctor / department) and specimen edit */
+.hp-picker { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 200px; }
+.hp-picker select { width: 100%; }
+.hp-picker-new { border: 1px dashed #99f6e4; background: #f0fdfa; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.hp-picker-new label span { display: block; font-size: 12px; font-weight: 600; margin-bottom: 3px; color: #334155; }
+.hp-picker-new input, .hp-picker-new select { width: 100%; box-sizing: border-box; }
+.hp-picker-title { font-weight: 700; font-size: 13px; color: #134e4a; }
+.hp-picker-row { display: flex; gap: 6px; align-items: center; }
+.hp-picker-row input, .hp-picker-row select { flex: 1; min-width: 0; }
+.hp-spec-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 13px; }
+.hp-spec-form label span { display: block; font-size: 12px; color: #64748b; margin-bottom: 2px; }
+.hp-spec-form input, .hp-spec-form select, .hp-spec-form textarea { width: 100%; box-sizing: border-box; font-family: inherit; }
+.hp-spec-form .wide { grid-column: span 2; }

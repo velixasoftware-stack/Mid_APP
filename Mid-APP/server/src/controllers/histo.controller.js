@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const {
   sequelize, Sample, BillItem, Bill, Patient, TestMaster, Report, ReferralDoctor, ClientLocation, ClientTestSpecimen,
+  HistoDepartment, HistoPathologist,
 } = require('../models');
 const {
   STAGES, STAGE_LABEL, BENCH, DEFAULT_SYNOPTIC, histoStage, stageIndex, nextOf, clip, historyEntry, cleanBlocks,
@@ -194,6 +195,7 @@ async function detailOf(req, s) {
     ...rowOf(s, { needReceive, specimens, names }),
     histo: {
       accessionNo: h.accessionNo || null,
+      assignedPathologistId: h.assignedPathologistId || null,
       accession: h.accession || null,
       gross: h.gross || null,
       processing: h.processing || null,
@@ -577,16 +579,103 @@ async function uploadImage(req, res) {
   return res.json({ url });
 }
 
-// PUT /api/histo/cases/:id/assign  { assignedTo }
+// PUT /api/histo/cases/:id/assign  { pathologistId } (a saved pathologist) or { assignedTo } (a name)
 async function assign(req, res) {
   const s = await findCase(req, req.params.id);
   if (!s) return res.status(404).json({ message: 'Case not found' });
   const h = s.histo || {};
-  const assignedTo = clip(req.body.assignedTo, 60);
-  await s.update({ histo: withHistory({ ...h, assignedTo }, assignedTo ? `Assigned to ${assignedTo}` : 'Unassigned') });
-  return res.json({ message: 'Saved' });
+  let assignedTo = clip(req.body.assignedTo, 60);
+  let assignedPathologistId = null;
+  if (req.body.pathologistId) {
+    const p = await HistoPathologist.findOne({ where: { id: Number(req.body.pathologistId) || 0, clientId: req.user.clientId } });
+    if (!p) return res.status(400).json({ message: 'Pathologist not found' });
+    assignedTo = p.name;
+    assignedPathologistId = p.id;
+  }
+  await s.update({ histo: withHistory({ ...h, assignedTo, assignedPathologistId }, assignedTo ? `Assigned to ${assignedTo}` : 'Unassigned') });
+  return res.json({ message: assignedTo ? `Assigned to ${assignedTo}` : 'Unassigned' });
+}
+
+// PUT /api/histo/cases/:id/specimen  { specimenType, site, description, fixation, fixationDuration, provisionalDiagnosis, clinicalHistory }
+// The specimen details, editable from the Case Worklist until the report is released.
+async function editSpecimen(req, res) {
+  const s = await findCase(req, req.params.id);
+  if (!s) return res.status(404).json({ message: 'Case not found' });
+  if (s.status === 'RELEASED') return res.status(400).json({ message: 'The report is released - the specimen details can no longer be changed' });
+  const h = s.histo || {};
+  const allowed = ['specimenType', 'site', 'description', 'fixation', 'fixationDuration', 'provisionalDiagnosis', 'clinicalHistory'];
+  const body = Object.fromEntries(allowed.filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]]));
+  const before = h.accession || {};
+  const a = accessionFields(body, before);
+  const changed = allowed.filter((k) => (a[k] || '') !== (before[k] || ''));
+  if (!changed.length) return res.json({ message: 'No changes' });
+  await s.update({ histo: withHistory({ ...h, accession: a }, 'Specimen details changed') });
+  return res.json({ message: 'Specimen details saved' });
+}
+
+/* ---- Pathologists and departments (saved lists) ---- */
+
+const deptJson = (d) => ({ id: d.id, name: d.name, active: d.active });
+const pathJson = (p) => ({ id: p.id, name: p.name, qualification: p.qualification, mobile: p.mobile, active: p.active, departmentId: p.departmentId, department: p.HistoDepartment?.name || null });
+
+// GET /api/histo/departments
+async function listDepartments(req, res) {
+  const rows = await HistoDepartment.findAll({ where: { clientId: req.user.clientId }, order: [['name', 'ASC']] });
+  return res.json(rows.map(deptJson));
+}
+
+// POST /api/histo/departments { name } · PUT /api/histo/departments/:id { name, active }
+async function saveDepartment(req, res) {
+  const { clientId } = req.user;
+  const name = clip(req.body.name, 80);
+  const existing = req.params.id ? await HistoDepartment.findOne({ where: { id: Number(req.params.id) || 0, clientId } }) : null;
+  if (req.params.id && !existing) return res.status(404).json({ message: 'Department not found' });
+  if (!existing && !name) return res.status(400).json({ message: 'Enter the department name' });
+  if (name) {
+    const clash = await HistoDepartment.findOne({ where: { clientId, name: { [Op.iLike]: name }, ...(existing ? { id: { [Op.ne]: existing.id } } : {}) } });
+    if (clash) return res.status(400).json({ message: `Department ${clash.name} already exists` });
+  }
+  if (existing) {
+    await existing.update({ ...(name ? { name } : {}), ...(req.body.active !== undefined ? { active: !!req.body.active } : {}) });
+    return res.json(deptJson(existing));
+  }
+  return res.status(201).json(deptJson(await HistoDepartment.create({ clientId, name })));
+}
+
+// GET /api/histo/pathologists
+async function listPathologists(req, res) {
+  const rows = await HistoPathologist.findAll({ where: { clientId: req.user.clientId }, include: [HistoDepartment], order: [['name', 'ASC']] });
+  return res.json(rows.map(pathJson));
+}
+
+// POST /api/histo/pathologists { name, qualification, mobile, departmentId } · PUT /api/histo/pathologists/:id (+ active)
+async function savePathologist(req, res) {
+  const { clientId } = req.user;
+  const existing = req.params.id ? await HistoPathologist.findOne({ where: { id: Number(req.params.id) || 0, clientId } }) : null;
+  if (req.params.id && !existing) return res.status(404).json({ message: 'Pathologist not found' });
+  const f = {};
+  if (req.body.name !== undefined) f.name = clip(req.body.name, 60);
+  if (req.body.qualification !== undefined) f.qualification = clip(req.body.qualification, 80) || null;
+  if (req.body.mobile !== undefined) {
+    f.mobile = clip(req.body.mobile, 20) || null;
+    if (f.mobile && !/^[0-9+\-\s]{6,20}$/.test(f.mobile)) return res.status(400).json({ message: 'Enter a valid mobile number' });
+  }
+  if (req.body.departmentId !== undefined) {
+    f.departmentId = Number(req.body.departmentId) || null;
+    if (f.departmentId && !(await HistoDepartment.findOne({ where: { id: f.departmentId, clientId } }))) return res.status(400).json({ message: 'Department not found' });
+  }
+  if (req.body.active !== undefined) f.active = !!req.body.active;
+  if ((existing ? f.name === '' : !f.name)) return res.status(400).json({ message: 'Enter the doctor name' });
+  if (!existing && !f.departmentId) return res.status(400).json({ message: 'Select the department' });
+  const name = f.name || existing?.name;
+  const clash = await HistoPathologist.findOne({ where: { clientId, name: { [Op.iLike]: name }, ...(existing ? { id: { [Op.ne]: existing.id } } : {}) } });
+  if (clash) return res.status(400).json({ message: `${clash.name} is already in the list` });
+  const row = existing ? await existing.update(f) : await HistoPathologist.create({ clientId, ...f });
+  await row.reload({ include: [HistoDepartment] });
+  return res.status(existing ? 200 : 201).json(pathJson(row));
 }
 
 module.exports = {
   listCases, summary, getCase, accession, gross, bench, benchComplete, saveReport, verify, authenticate, sendBack, addFile, removeFile, uploadImage, assign,
+  editSpecimen, listDepartments, saveDepartment, listPathologists, savePathologist,
 };

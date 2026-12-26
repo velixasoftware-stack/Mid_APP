@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import api from '../../api/client';
 import {
   SPECIMEN_TYPES, FIXATIONS, useCaseList, ListFilters, CaseTable, CaseHead, LifeCycle, StagePill, CaseFiles, HistoryTable, Modal, useCan, when, who, printLabels, localInput,
+  PathologistPicker,
 } from './common';
 
 const FILTERS = [['TODO', 'All to do'], ['ACCESSION', 'To Accession'], ['GROSSING', 'Grossing']];
@@ -126,7 +127,7 @@ export default function HistoAccession({ initialId, openStep }) {
                     <select disabled={lockedAcc} value={acc.priority} onChange={(e) => setAcc({ ...acc, priority: e.target.value })}><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option></select>
                   </label>
                   <label><span>TAT (days)</span><input type="number" min={1} max={60} disabled={lockedAcc} value={acc.tatDays} onChange={(e) => setAcc({ ...acc, tatDays: e.target.value })} /></label>
-                  <label className="mb-span2"><span>Pathologist</span><input disabled={lockedAcc} maxLength={60} value={acc.assignedTo} onChange={(e) => setAcc({ ...acc, assignedTo: e.target.value })} placeholder="Assign a pathologist" /></label>
+                  <div className="mb-span2 mb-field"><span>Pathologist</span><PathologistPicker disabled={lockedAcc} value={acc.assignedTo} onChange={(name) => setAcc({ ...acc, assignedTo: name })} /></div>
                   <label className="mb-span2"><span>Clinical History *</span><textarea rows={2} disabled={lockedAcc} value={acc.clinicalHistory} onChange={(e) => setAcc({ ...acc, clinicalHistory: e.target.value })} /></label>
                   <label className="mb-span2"><span>Provisional Diagnosis</span><textarea rows={2} disabled={lockedAcc} value={acc.provisionalDiagnosis} onChange={(e) => setAcc({ ...acc, provisionalDiagnosis: e.target.value })} /></label>
                 </div>

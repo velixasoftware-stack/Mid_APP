@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import {
   LABEL, BENCH, useSummary, useCaseList, ListFilters, CaseTable, CaseHead, LifeCycle, StagePill, HistoryTable, Modal, useCan, when, who, dueText, printLabels,
+  PathologistPicker, SPECIMEN_TYPES, FIXATIONS,
 } from './common';
 
 const CHIPS = [
@@ -35,13 +36,14 @@ export default function HistoWorklist({ openStep }) {
   const [sel, setSel] = useState(null);
   const [d, setD] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
-  const [assign, setAssign] = useState(null);
+  const [assign, setAssign] = useState(null); // { name, id } while choosing
+  const [spec, setSpec] = useState(null); // specimen details being edited
   const [msg, setMsg] = useState(null);
 
   async function loadDetail(id) {
     try { const { data } = await api.get(`/histo/cases/${id}`); setD(data); } catch { setD(null); }
   }
-  useEffect(() => { setAssign(null); setMsg(null); if (sel) loadDetail(sel.id); else setD(null); }, [sel]);
+  useEffect(() => { setAssign(null); setSpec(null); setMsg(null); if (sel) loadDetail(sel.id); else setD(null); }, [sel]);
 
   const kpi = useMemo(() => {
     if (!counts) return null;
@@ -59,10 +61,25 @@ export default function HistoWorklist({ openStep }) {
 
   async function saveAssign() {
     try {
-      const { data } = await api.put(`/histo/cases/${d.id}/assign`, { assignedTo: assign });
+      const { data } = await api.put(`/histo/cases/${d.id}/assign`, assign.id ? { pathologistId: assign.id } : { assignedTo: assign.name });
       setMsg({ ok: true, text: data.message }); setAssign(null); await Promise.all([loadDetail(d.id), list.load()]);
     } catch (err) { setMsg({ ok: false, text: err.response?.data?.message || 'Could not save' }); }
   }
+
+  function editSpec() {
+    const a = h.accession || {};
+    setSpec({
+      specimenType: a.specimenType || '', site: a.site || '', description: a.description || '', fixation: a.fixation || '', fixationDuration: a.fixationDuration || '',
+      provisionalDiagnosis: a.provisionalDiagnosis || '', clinicalHistory: a.clinicalHistory || d.clinicalNotes || '',
+    });
+  }
+  async function saveSpec() {
+    try {
+      const { data } = await api.put(`/histo/cases/${d.id}/specimen`, spec);
+      setMsg({ ok: true, text: data.message }); setSpec(null); await Promise.all([loadDetail(d.id), list.load()]);
+    } catch (err) { setMsg({ ok: false, text: err.response?.data?.message || 'Could not save' }); }
+  }
+  const canSpec = d && d.stage !== 'DONE' && d.stage !== 'WAITING' && (can('hp-worklist') || can('hp-accession'));
 
   const h = d?.histo || {};
   const tab = d ? TAB_OF[d.stage] : null;
@@ -118,7 +135,33 @@ export default function HistoWorklist({ openStep }) {
               <LifeCycle stage={d.stage} />
               <div className="mb-two">
                 <div className="mb-box">
-                  <h4>🧾 Specimen</h4>
+                  <div className="mb-box-head">
+                    <h4>🧾 Specimen</h4>
+                    {canSpec && !spec && <button type="button" className="secondary" style={{ padding: '2px 10px', fontSize: 12 }} onClick={editSpec}>✎ Edit</button>}
+                  </div>
+                  {spec ? (
+                    <div className="hp-spec-form">
+                      <label><span>Specimen Type</span>
+                        <input list="hp-wl-spec-types" value={spec.specimenType} onChange={(e) => setSpec({ ...spec, specimenType: e.target.value })} placeholder="e.g. Core Biopsy" />
+                        <datalist id="hp-wl-spec-types">{SPECIMEN_TYPES.map((x) => <option key={x} value={x} />)}</datalist>
+                      </label>
+                      <label><span>Site</span><input value={spec.site} onChange={(e) => setSpec({ ...spec, site: e.target.value })} placeholder="e.g. Breast, Left" /></label>
+                      <label className="wide"><span>Description</span><input value={spec.description} onChange={(e) => setSpec({ ...spec, description: e.target.value })} placeholder="e.g. 3 linear cores in formalin" /></label>
+                      <label><span>Fixation</span>
+                        <select value={spec.fixation} onChange={(e) => setSpec({ ...spec, fixation: e.target.value })}>
+                          <option value="">—</option>
+                          {[...new Set([...FIXATIONS, spec.fixation])].filter(Boolean).map((x) => <option key={x}>{x}</option>)}
+                        </select>
+                      </label>
+                      <label><span>Fixation Duration</span><input value={spec.fixationDuration} onChange={(e) => setSpec({ ...spec, fixationDuration: e.target.value })} placeholder="e.g. 8 hrs" /></label>
+                      <label className="wide"><span>Provisional Diagnosis</span><input value={spec.provisionalDiagnosis} onChange={(e) => setSpec({ ...spec, provisionalDiagnosis: e.target.value })} /></label>
+                      <label className="wide"><span>Clinical History</span><textarea rows={2} value={spec.clinicalHistory} onChange={(e) => setSpec({ ...spec, clinicalHistory: e.target.value })} /></label>
+                      <div className="wide hp-picker-row">
+                        <button type="button" onClick={saveSpec}>Save</button>
+                        <button type="button" className="secondary" onClick={() => setSpec(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
                   <dl className="mb-dl">
                     <dt>Specimen</dt><dd>{[h.accession?.specimenType, h.accession?.site].filter(Boolean).join(' – ') || '—'}</dd>
                     <dt>Description</dt><dd>{h.accession?.description || '—'}</dd>
@@ -127,6 +170,7 @@ export default function HistoWorklist({ openStep }) {
                     <dt>Blocks / Slides</dt><dd>{d.blocks || 0} block(s) · {d.slides || 0} slide(s){d.stains?.length ? ` · ${d.stains.join(', ')}` : ''}</dd>
                     <dt>TAT</dt><dd>{due ? <span className={`hp-due${due.late ? ' late' : due.soon ? ' soon' : ''}`}>{due.text}</span> : (d.stage === 'DONE' ? `Released ${when(d.releasedAt)}` : '—')}</dd>
                   </dl>
+                  )}
                 </div>
                 <div className="mb-box">
                   <h4>⏳ Pending Actions</h4>
@@ -138,12 +182,12 @@ export default function HistoWorklist({ openStep }) {
                     {assign == null ? (
                       <>
                         <span>Pathologist: <b>{d.assignedTo || '—'}</b></span>
-                        {d.stage !== 'DONE' && (can('hp-worklist') || can('hp-accession') || can('hp-report')) && <button type="button" className="secondary" onClick={() => setAssign(d.assignedTo || '')}>Assign</button>}
+                        {d.stage !== 'DONE' && (can('hp-worklist') || can('hp-accession') || can('hp-report')) && <button type="button" className="secondary" onClick={() => setAssign({ name: d.assignedTo || '', id: h.assignedPathologistId || null })}>{d.assignedTo ? 'Change' : 'Assign'}</button>}
                       </>
                     ) : (
                       <>
-                        <input maxLength={60} value={assign} onChange={(e) => setAssign(e.target.value)} placeholder="e.g. Dr. A. Rao" />
-                        <button type="button" onClick={saveAssign}>Save</button>
+                        <PathologistPicker value={assign.name} pathologistId={assign.id} onChange={(name, id) => setAssign({ name, id })} />
+                        <button type="button" onClick={saveAssign} disabled={!assign.name}>Save</button>
                         <button type="button" className="secondary" onClick={() => setAssign(null)}>Cancel</button>
                       </>
                     )}
