@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api/client';
 import LabReport from '../Lab/LabReport';
@@ -89,6 +89,18 @@ export default function HistoReport({ initialId }) {
   }
   useEffect(() => { setMsg(null); if (sel) loadDetail(sel.id); else setD(null); }, [sel]);
 
+  // Fit the case card to the space left on screen, so only its middle part scrolls.
+  const detailRef = useRef(null);
+  useLayoutEffect(() => {
+    const fit = () => {
+      const el = detailRef.current; if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      el.style.setProperty('--hp-top', `${Math.round(top + 16)}px`);
+    };
+    fit(); window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [d]);
+
   const atReview = d?.stage === 'REVIEW';
   const atVerify = d?.stage === 'VERIFICATION';
   const atAuth = d?.stage === 'AUTHENTICATION';
@@ -130,7 +142,7 @@ export default function HistoReport({ initialId }) {
           <ListFilters list={list} showDates={filter === 'DONE'} />
           <CaseTable list={list} rows={rows} selectedId={sel?.id} onSelect={setSel} columns="short" empty={filter === 'DONE' ? 'No reports released on these dates.' : 'Nothing waiting here.'} />
         </div>
-        <div className="card mb-detail">
+        <div className="card mb-detail hp-report-detail" ref={detailRef}>
           {msg && <p className={msg.ok ? 'mb-ok' : 'error-text'}>{msg.text}</p>}
           {!d && <p className="cell-sub">Select a case on the left to review its slides and write or check the report.</p>}
           {d && r && (
@@ -140,6 +152,7 @@ export default function HistoReport({ initialId }) {
                 <StagePill stage={d.stage} revoked={!!d.revoked} />
               </div>
               <CaseHead d={d} />
+              <div className="hp-report-scroll">
               {d.revoked && <div className="mb-warn">Report revoked {when(d.revoked.at)} – {d.revoked.reason}. Correct it, write the amendment note and authenticate again.</div>}
               {!['REVIEW', 'VERIFICATION', 'AUTHENTICATION', 'DONE'].includes(d.stage) && <div className="mb-warn">This case is at {d.stageLabel} – it can be reported once its slides are stained.</div>}
 
@@ -256,6 +269,7 @@ export default function HistoReport({ initialId }) {
                 </div>
               )}
 
+              </div>
               <div className="mb-actions mb-bottom">
                 <button type="button" className="secondary" onClick={() => setPreview({ billId: d.billId, ids: String(d.id) })}>👁 Preview</button>
                 <span className="mb-spacer" />

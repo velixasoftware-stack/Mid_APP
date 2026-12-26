@@ -21,6 +21,7 @@ export default function Users() {
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [locations, setLocations] = useState([]);
+  const [departments, setDepartments] = useState([]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [signatureFile, setSignatureFile] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -29,11 +30,13 @@ export default function Users() {
   const [search, setSearch] = useState('');
 
   async function load() {
-    const [u, r, l] = await Promise.all([
+    const [u, r, l, dp] = await Promise.all([
       api.get('/client-admin/users'),
       api.get('/client-admin/roles'),
       api.get('/client-admin/locations'),
+      api.get('/client-admin/departments'),
     ]);
+    setDepartments(dp.data);
     setUsers(u.data);
     setRoles(r.data.roles);
     setLocations(l.data);
@@ -41,6 +44,8 @@ export default function Users() {
   useEffect(() => { load().catch(() => setError('Could not load users')); }, []);
 
   const activeLocations = locations.filter((l) => l.active);
+  const deptOf = (name) => departments.find((x) => x.name.toLowerCase() === (name || '').trim().toLowerCase());
+  const deptOptions = departments.filter((x) => x.active || x === deptOf(form.department));
   const isDoctor = form.userType === 'DOCTOR';
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const toggle = (key, id) => setForm((f) => ({ ...f, [key]: f[key].includes(id) ? f[key].filter((x) => x !== id) : [...f[key], id] }));
@@ -146,7 +151,14 @@ export default function Users() {
             <label><span>Full name</span><input value={form.name} onChange={set('name')} placeholder={isDoctor ? 'e.g. Dr. K. Rao' : ''} /></label>
             <label><span>Mobile</span><input value={form.mobile} onChange={set('mobile')} /></label>
             <label><span>Email</span><input type="email" value={form.email} onChange={set('email')} /></label>
-            <label><span>Department</span><input value={form.department} onChange={set('department')} /></label>
+            <label><span>Department</span>
+              <select value={deptOf(form.department)?.name || (form.department ? '__old' : '')} onChange={(e) => setForm((f) => ({ ...f, department: e.target.value }))}>
+                <option value="">{departments.length ? '— Select department —' : 'No departments – create them on the Departments screen'}</option>
+                {form.department && !deptOf(form.department) && <option value="__old" disabled>{form.department} (not in list)</option>}
+                {deptOptions.map((x) => <option key={x.id} value={x.name}>{x.name}{x.histo ? ' (Histopathology)' : ''}</option>)}
+              </select>
+              {deptOf(form.department)?.histo && <small className="cell-sub">Shows in the Histopathology pathologist dropdown.</small>}
+            </label>
             {!isDoctor && <label><span>Designation</span><input value={form.designation} onChange={set('designation')} /></label>}
             {form.id && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

@@ -1060,25 +1060,17 @@ const RadiologyModality = sequelize.define('RadiologyModality', {
 // Verification -> Authentication & Delivery.
 // Report templates for the radiologist (Findings + Impression), for one test,
 // one modality, or any radiology exam (both empty).
-// Histopathology: the lab's departments (Histopathology, Cytology …) and its saved pathologists.
+// The lab's departments (Departments screen) - picked on a user's form. Users of a
+// department marked `histo` are the pathologists offered on a Histopathology case.
 const HistoDepartment = sequelize.define('HistoDepartment', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   clientId: { type: DataTypes.INTEGER, allowNull: false },
   name: { type: DataTypes.STRING(80), allowNull: false },
+  histo: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   ...AUDIT_FIELDS,
 }, { tableName: 'histo_department', indexes: [{ unique: true, fields: ['clientId', 'name'] }] });
 
-const HistoPathologist = sequelize.define('HistoPathologist', {
-  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  clientId: { type: DataTypes.INTEGER, allowNull: false },
-  name: { type: DataTypes.STRING(60), allowNull: false },
-  qualification: { type: DataTypes.STRING(80) },
-  departmentId: { type: DataTypes.INTEGER },
-  mobile: { type: DataTypes.STRING(20) },
-  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
-  ...AUDIT_FIELDS,
-}, { tableName: 'histo_pathologist', indexes: [{ fields: ['clientId'] }] });
 
 // A payor's own login (the Payor Portal): books tests under that payor's name
 // at its negotiated prices and prints the reports of its own bills - nothing else.
@@ -1467,7 +1459,6 @@ RadiologyTemplate.belongsTo(TestMaster, { foreignKey: 'testId' });
 Payor.hasMany(PayorUser, { foreignKey: 'payorId', onDelete: 'CASCADE' });
 PayorUser.belongsTo(Payor, { foreignKey: 'payorId' });
 PayorUser.belongsTo(Client, { foreignKey: 'clientId' });
-HistoPathologist.belongsTo(HistoDepartment, { foreignKey: 'departmentId' });
 
 SampleBatch.hasMany(Sample, { foreignKey: 'sampleBatchId' });
 Sample.belongsTo(SampleBatch, { foreignKey: 'sampleBatchId' });
@@ -1481,7 +1472,6 @@ module.exports = {
   RadiologyTemplate,
   PayorUser,
   HistoDepartment,
-  HistoPathologist,
   ChiefAdmin,
   NotificationSetting,
   NotificationTemplate,

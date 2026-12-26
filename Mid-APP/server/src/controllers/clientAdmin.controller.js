@@ -7,7 +7,7 @@
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const {
-  ClientUser, Role, Client, ClientLocation, ClientUserLocation, ClientTestProcessingLocation, TestMaster, ClientTestPrice,
+  ClientUser, Role, Client, ClientLocation, ClientUserLocation, ClientTestProcessingLocation, TestMaster, ClientTestPrice, HistoDepartment,
 } = require('../models');
 const { backfillMainLocation } = require('../utils/location');
 const { ALL_ROLES, ALL_SCREEN_KEYS } = require('../utils/roles');
@@ -394,7 +394,48 @@ async function setProcessingLocation(req, res) {
   return res.json({ updated: testIds.length, message: `${testIds.length} test${testIds.length === 1 ? '' : 's'} updated` });
 }
 
+/* ---- Departments ---- */
+// The lab's departments, picked on a user's form. A department marked `histo`
+// makes its users the pathologists offered on Histopathology cases.
+const deptJson = (d, users = 0) => ({ id: d.id, name: d.name, histo: !!d.histo, active: d.active, users });
+
+// GET /api/client-admin/departments
+async function listDepartments(req, res) {
+  const { clientId } = req.user;
+  const rows = await HistoDepartment.findAll({ where: { clientId }, order: [['name', 'ASC']] });
+  const users = await ClientUser.findAll({ where: { clientId, isSystemUser: { [Op.not]: true } }, attributes: ['department'] });
+  const count = (n) => users.filter((u) => (u.department || '').trim().toLowerCase() === n.toLowerCase()).length;
+  return res.json(rows.map((d) => deptJson(d, count(d.name))));
+}
+
+// POST /api/client-admin/departments { name, histo } · PUT /api/client-admin/departments/:id { name, histo, active }
+async function saveDepartment(req, res) {
+  const { clientId } = req.user;
+  const name = String(req.body.name ?? '').trim().slice(0, 80);
+  const existing = req.params.id ? await HistoDepartment.findOne({ where: { id: Number(req.params.id) || 0, clientId } }) : null;
+  if (req.params.id && !existing) return res.status(404).json({ message: 'Department not found' });
+  if (!existing && !name) return res.status(400).json({ message: 'Enter the department name' });
+  if (existing && req.body.name !== undefined && !name) return res.status(400).json({ message: 'Enter the department name' });
+  if (name) {
+    const clash = await HistoDepartment.findOne({ where: { clientId, name: { [Op.iLike]: name }, ...(existing ? { id: { [Op.ne]: existing.id } } : {}) } });
+    if (clash) return res.status(400).json({ message: `Department ${clash.name} already exists` });
+  }
+  const f = {};
+  if (name) f.name = name;
+  if (req.body.histo !== undefined) f.histo = !!req.body.histo;
+  if (req.body.active !== undefined) f.active = !!req.body.active;
+  if (existing) {
+    const oldName = existing.name;
+    await existing.update(f);
+    // A rename carries over to the users of that department.
+    if (f.name && f.name !== oldName) await ClientUser.update({ department: f.name }, { where: { clientId, department: { [Op.iLike]: oldName } } });
+    return res.json(deptJson(existing));
+  }
+  return res.status(201).json(deptJson(await HistoDepartment.create({ clientId, histo: false, ...f })));
+}
+
 module.exports = {
+  listDepartments, saveDepartment,
   listProcessingLocations, setProcessingLocation,
   listRoles, createRole, updateRole, deleteRole,
   listUsers, createUser, updateUser, resetPassword, uploadSignature,

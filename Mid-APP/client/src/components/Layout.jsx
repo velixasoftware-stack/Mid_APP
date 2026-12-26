@@ -84,6 +84,7 @@ const EXTRA_NAV = [
   { adminOnly: true, to: '/app/locations', label: 'Locations', icon: 'pin', group: 'Admin' },
   { adminOnly: true, to: '/app/processing-locations', label: 'Test Processing Locations', icon: 'lab', group: 'Admin' },
   { adminOnly: true, to: '/app/workflow-config', label: 'Workflow Configuration', icon: 'branding', group: 'Admin' },
+  { adminOnly: true, to: '/app/departments', label: 'Departments', icon: 'branding', group: 'Admin' },
   { adminOnly: true, to: '/app/users', label: 'Users', icon: 'team', group: 'Admin' },
   { adminOnly: true, to: '/app/roles', label: 'Roles & Screens', icon: 'branding', group: 'Admin' },
 ];

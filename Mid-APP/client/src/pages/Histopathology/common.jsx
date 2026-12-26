@@ -243,98 +243,34 @@ export function printLabels(d, blocks) {
 }
 
 /**
- * Pick a pathologist from the lab's saved list (grouped by department), or add
- * a new doctor - with the department, which can itself be created here.
- * value = the chosen doctor's name; onChange(name, pathologistId).
+ * Pick the pathologist: a dropdown of the lab's users whose department is marked
+ * Histopathology on the Departments screen. value = the chosen doctor's name;
+ * onChange(name, userId).
  */
-export function PathologistPicker({ value, pathologistId = null, onChange, disabled = false }) {
+export function PathologistPicker({ value, pathologistId = null, onChange, disabled = false, required = false }) {
   const [doctors, setDoctors] = useState(null);
-  const [depts, setDepts] = useState([]);
-  const [adding, setAdding] = useState(false);
-  const [doc, setDoc] = useState({ name: '', qualification: '', departmentId: '' });
-  const [newDept, setNewDept] = useState(null); // null = closed, '' = typing
-  const [err, setErr] = useState('');
+  useEffect(() => { api.get('/histo/pathologists').then(({ data }) => setDoctors(data)).catch(() => setDoctors([])); }, []);
 
-  const load = useCallback(async () => {
-    const [p, d] = await Promise.all([api.get('/histo/pathologists'), api.get('/histo/departments')]);
-    setDoctors(p.data); setDepts(d.data);
-    return p.data;
-  }, []);
-  useEffect(() => { load().catch(() => setDoctors([])); }, [load]);
-
-  const active = (doctors || []).filter((x) => x.active);
-  const byDept = useMemo(() => {
-    const m = new Map();
-    for (const x of active) { const k = x.department || 'No department'; if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
-    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [doctors]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chosen = pathologistId ? String(pathologistId) : (active.find((x) => x.name === value)?.id ? String(active.find((x) => x.name === value).id) : '');
+  const list = doctors || [];
+  const byId = list.find((x) => x.id === pathologistId && (!value || x.name === value));
+  const chosen = byId || list.find((x) => x.name === value);
+  const sel = chosen ? String(chosen.id) : (value ? '__old' : '');
 
   function pick(v) {
-    if (v === '__new') { setAdding(true); setErr(''); setDoc({ name: '', qualification: '', departmentId: depts.find((x) => x.active)?.id ? String(depts.find((x) => x.active).id) : '' }); return; }
     if (!v) { onChange('', null); return; }
-    const x = active.find((y) => String(y.id) === v);
-    onChange(x?.name || '', x?.id || null);
-  }
-  async function saveDept() {
-    setErr('');
-    try {
-      const { data } = await api.post('/histo/departments', { name: newDept });
-      setDepts((d) => [...d, data].sort((a, b) => a.name.localeCompare(b.name)));
-      setDoc((x) => ({ ...x, departmentId: String(data.id) }));
-      setNewDept(null);
-    } catch (e) { setErr(e.response?.data?.message || 'Could not save the department'); }
-  }
-  async function saveDoctor() {
-    setErr('');
-    try {
-      const { data } = await api.post('/histo/pathologists', { ...doc, departmentId: Number(doc.departmentId) || null });
-      await load();
-      setAdding(false);
-      onChange(data.name, data.id);
-    } catch (e) { setErr(e.response?.data?.message || 'Could not save the doctor'); }
+    const x = list.find((y) => String(y.id) === v);
+    if (x) onChange(x.name, x.id);
   }
 
   return (
     <div className="hp-picker">
-      <select disabled={disabled || doctors === null} value={chosen || (value && !chosen ? '__typed' : '')} onChange={(e) => pick(e.target.value)}>
+      <select disabled={disabled || doctors === null} required={required} value={sel} onChange={(e) => pick(e.target.value)}>
         <option value="">{doctors === null ? 'Loading…' : '— Select pathologist —'}</option>
-        {value && !chosen && <option value="__typed" disabled>{value} (not in list)</option>}
-        {byDept.map(([dept, list]) => (
-          <optgroup key={dept} label={dept}>
-            {list.map((x) => <option key={x.id} value={x.id}>{x.name}{x.qualification ? `, ${x.qualification}` : ''}</option>)}
-          </optgroup>
-        ))}
-        {!disabled && <option value="__new">＋ Add new doctor…</option>}
+        {sel === '__old' && <option value="__old" disabled>{value} (not in list)</option>}
+        {list.map((x) => <option key={x.id} value={x.id}>{x.name}{x.qualification ? `, ${x.qualification}` : ''}</option>)}
       </select>
-      {adding && (
-        <div className="hp-picker-new">
-          <div className="hp-picker-title">New pathologist</div>
-          <label><span>Doctor Name *</span><input maxLength={60} value={doc.name} onChange={(e) => setDoc({ ...doc, name: e.target.value })} placeholder="e.g. Dr. A. Rao" autoFocus /></label>
-          <label><span>Qualification</span><input maxLength={80} value={doc.qualification} onChange={(e) => setDoc({ ...doc, qualification: e.target.value })} placeholder="MD (Pathology)" /></label>
-          <label><span>Department *</span>
-            {newDept === null ? (
-              <div className="hp-picker-row">
-                <select value={doc.departmentId} onChange={(e) => (e.target.value === '__new' ? setNewDept('') : setDoc({ ...doc, departmentId: e.target.value }))}>
-                  <option value="">— Select department —</option>
-                  {depts.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-                  <option value="__new">＋ Create department…</option>
-                </select>
-              </div>
-            ) : (
-              <div className="hp-picker-row">
-                <input maxLength={80} value={newDept} onChange={(e) => setNewDept(e.target.value)} placeholder="e.g. Histopathology, Cytology" autoFocus />
-                <button type="button" onClick={saveDept} disabled={!newDept.trim()}>Save</button>
-                <button type="button" className="secondary" onClick={() => setNewDept(null)}>Cancel</button>
-              </div>
-            )}
-          </label>
-          {err && <p className="error-text">{err}</p>}
-          <div className="hp-picker-row">
-            <button type="button" onClick={saveDoctor} disabled={!doc.name.trim() || !doc.departmentId}>Save Doctor</button>
-            <button type="button" className="secondary" onClick={() => { setAdding(false); setErr(''); setNewDept(null); }}>Cancel</button>
-          </div>
-        </div>
+      {doctors !== null && !list.length && (
+        <small className="cell-sub">No pathologists yet. Mark a department as Histopathology on the Departments screen and set it as the doctor's department on Users.</small>
       )}
     </div>
   );

@@ -27,6 +27,7 @@ import Payors from './pages/Admin/Payors';
 import Tickets from './pages/Admin/Tickets';
 import Roles from './pages/Admin/Roles';
 import Users from './pages/Admin/Users';
+import Departments from './pages/Admin/Departments';
 import Locations from './pages/Admin/Locations';
 import ProcessingLocations from './pages/Admin/ProcessingLocations';
 import { ChiefTestMaster, ChiefPatientTitles, ChiefTestRemoval, ChiefWorkflow } from './pages/ChiefAdmin/MasterScope';
@@ -143,6 +144,7 @@ export default function App() {
         <Route path="payor-invoices/:invoiceId" element={<ProtectedRoute type="CLIENT_USER" screens={['payor-invoices']}><PayorInvoiceView /></ProtectedRoute>} />
         <Route path="test-parameters" element={<ProtectedRoute type="CLIENT_USER" screens={['test-parameters','masters']}><TestParameters /></ProtectedRoute>} />
         <Route path="users" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Users /></ProtectedRoute>} />
+        <Route path="departments" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Departments /></ProtectedRoute>} />
         <Route path="locations" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Locations /></ProtectedRoute>} />
         <Route path="processing-locations" element={<ProtectedRoute type="CLIENT_USER" adminOnly><ProcessingLocations /></ProtectedRoute>} />
         <Route path="roles" element={<ProtectedRoute type="CLIENT_USER" adminOnly><Roles /></ProtectedRoute>} />

@@ -61,7 +61,7 @@ export default function HistoWorklist({ openStep }) {
 
   async function saveAssign() {
     try {
-      const { data } = await api.put(`/histo/cases/${d.id}/assign`, assign.id ? { pathologistId: assign.id } : { assignedTo: assign.name });
+      const { data } = await api.put(`/histo/cases/${d.id}/assign`, { pathologistId: assign.id || '' });
       setMsg({ ok: true, text: data.message }); setAssign(null); await Promise.all([loadDetail(d.id), list.load()]);
     } catch (err) { setMsg({ ok: false, text: err.response?.data?.message || 'Could not save' }); }
   }
@@ -187,7 +187,7 @@ export default function HistoWorklist({ openStep }) {
                     ) : (
                       <>
                         <PathologistPicker value={assign.name} pathologistId={assign.id} onChange={(name, id) => setAssign({ name, id })} />
-                        <button type="button" onClick={saveAssign} disabled={!assign.name}>Save</button>
+                        <button type="button" onClick={saveAssign} disabled={!assign.id}>Save</button>
                         <button type="button" className="secondary" onClick={() => setAssign(null)}>Cancel</button>
                       </>
                     )}

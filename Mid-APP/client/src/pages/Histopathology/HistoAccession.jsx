@@ -52,7 +52,7 @@ export default function HistoAccession({ initialId, openStep }) {
       setAcc({
         specimenType: a.specimenType || '', site: a.site || '', description: a.description || '', fixation: a.fixation || FIXATIONS[0], fixationDuration: a.fixationDuration || '',
         containers: a.containers ?? 1, clinicalHistory: a.clinicalHistory || data.clinicalNotes || '', provisionalDiagnosis: a.provisionalDiagnosis || '',
-        priority: a.priority || data.priority, tatDays: a.tatDays || 4, receivedAt: toLocal(a.receivedAt || data.receivedAt), assignedTo: data.histo.assignedTo || data.assignedTo || '',
+        priority: a.priority || data.priority, tatDays: a.tatDays || 4, receivedAt: toLocal(a.receivedAt || data.receivedAt), assignedTo: data.histo.assignedTo || data.assignedTo || '', pathologistId: data.histo.assignedPathologistId || null,
       });
       const g = data.histo.gross || {};
       setGross({
@@ -72,7 +72,11 @@ export default function HistoAccession({ initialId, openStep }) {
       if (after === 'close') setSel(null); else await loadDetail(d.id);
     } catch (err) { setMsg({ ok: false, text: err.response?.data?.message || 'Could not save' }); } finally { setBusy(false); }
   }
-  const accBody = (action) => ({ ...acc, receivedAt: acc.receivedAt ? new Date(acc.receivedAt).toISOString() : undefined, action });
+  const accBody = (action) => {
+    const { assignedTo, pathologistId, ...rest } = acc;
+    // Keep an older name-only assignment unless a doctor is picked from the list.
+    return { ...rest, pathologistId: pathologistId || (assignedTo ? undefined : ''), receivedAt: acc.receivedAt ? new Date(acc.receivedAt).toISOString() : undefined, action };
+  };
   const grossBody = (action) => ({ ...gross, action });
 
   const setBlock = (i, k, v) => setGross((g) => ({ ...g, blocks: g.blocks.map((b, j) => (j === i ? { ...b, [k]: v } : b)) }));
@@ -127,7 +131,7 @@ export default function HistoAccession({ initialId, openStep }) {
                     <select disabled={lockedAcc} value={acc.priority} onChange={(e) => setAcc({ ...acc, priority: e.target.value })}><option value="ROUTINE">Routine</option><option value="URGENT">Urgent</option></select>
                   </label>
                   <label><span>TAT (days)</span><input type="number" min={1} max={60} disabled={lockedAcc} value={acc.tatDays} onChange={(e) => setAcc({ ...acc, tatDays: e.target.value })} /></label>
-                  <div className="mb-span2 mb-field"><span>Pathologist</span><PathologistPicker disabled={lockedAcc} value={acc.assignedTo} onChange={(name) => setAcc({ ...acc, assignedTo: name })} /></div>
+                  <div className="mb-span2 mb-field"><span>Pathologist *</span><PathologistPicker disabled={lockedAcc} value={acc.assignedTo} pathologistId={acc.pathologistId} onChange={(name, id) => setAcc({ ...acc, assignedTo: name, pathologistId: id })} /></div>
                   <label className="mb-span2"><span>Clinical History *</span><textarea rows={2} disabled={lockedAcc} value={acc.clinicalHistory} onChange={(e) => setAcc({ ...acc, clinicalHistory: e.target.value })} /></label>
                   <label className="mb-span2"><span>Provisional Diagnosis</span><textarea rows={2} disabled={lockedAcc} value={acc.provisionalDiagnosis} onChange={(e) => setAcc({ ...acc, provisionalDiagnosis: e.target.value })} /></label>
                 </div>

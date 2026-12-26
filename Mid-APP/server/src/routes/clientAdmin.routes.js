@@ -21,6 +21,10 @@ router.put('/users/:id', ctrl.updateUser);
 router.put('/users/:id/password', ctrl.resetPassword);
 router.post('/users/:id/signature', upload.single('signature'), ctrl.uploadSignature);
 
+router.get('/departments', ctrl.listDepartments);
+router.post('/departments', ctrl.saveDepartment);
+router.put('/departments/:id', ctrl.saveDepartment);
+
 router.get('/locations', ctrl.listLocations);
 router.post('/locations', ctrl.createLocation);
 router.put('/locations/:id', ctrl.updateLocation);
