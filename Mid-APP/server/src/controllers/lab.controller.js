@@ -712,6 +712,15 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
       : null;
   };
   const doctor = signatureFor(releasedSamples);
+  // Histopathology co-doctors (chosen at authentication) sign beside the authenticating doctor.
+  const coIds = [...new Set(releasedSamples.map((s) => (s.isHisto && s.histo?.coDoctorId) || null).filter(Boolean))];
+  const coById = new Map(coIds.length ? (await ClientUser.findAll({ where: { id: coIds, clientId: bill.clientId }, attributes: ['id', 'name', 'username', 'designation', 'qualification', 'signaturePath', 'signatureName'] }))
+    .map((u) => [u.id, { name: u.signatureName || u.name || u.username, designation: u.designation, qualification: u.qualification, signatureUrl: u.signaturePath || null }]) : []);
+  const coDoctorFor = (list, main) => {
+    const s = list.find((x) => x.isHisto && coById.has(x.histo?.coDoctorId) && x.histo.coDoctorId !== x.Report?.releasedByUserId);
+    const co = s ? coById.get(s.histo.coDoctorId) : null;
+    return co && co.name !== main?.name ? co : null;
+  };
 
   const radiologyJson = (s) => {
     const o = radBySample.get(s.id);
@@ -740,6 +749,8 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
     remarksBig: s.remarksBig,
     // Signature of whoever released this test - used when the report is printed test-wise (one test per page).
     doctor: signatureFor([s]),
+    coDoctor: coDoctorFor([s], signatureFor([s])),
+    compactSign: !!s.isHisto,
     parameters: sortResultsByParameter(s.Results.filter(hasValue)).map((r) => {
       const range = resolveNormalRange(r.ParameterMaster, age, gender, ageUnit);
       return {
@@ -764,6 +775,8 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
     name: g.name,
     tests: g.samples.map(testJson),
     doctor: signatureFor(g.samples),
+    coDoctor: coDoctorFor(g.samples, signatureFor(g.samples)),
+    compactSign: g.samples.every((s) => s.isHisto),
   }));
 
   return {

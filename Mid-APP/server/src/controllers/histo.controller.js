@@ -211,6 +211,7 @@ async function detailOf(req, s) {
       verifiedBy: h.verifiedBy || null,
       authenticatedAt: h.authenticatedAt || null,
       authenticatedBy: h.authenticatedBy || null,
+      coDoctorName: h.coDoctorName || null,
       history: h.history || [],
     },
     synopticDefaults: DEFAULT_SYNOPTIC,
@@ -475,16 +476,28 @@ async function saveReport(req, res) {
   return res.json({ message: 'Sent for verification' });
 }
 
+// The optional co-doctor chosen at authentication ({ coDoctorId }): a pathologist who
+// also signs the report. The authenticating doctor themself is never a co-doctor.
+async function coDoctorFrom(req) {
+  const id = Number(req.body.coDoctorId) || 0;
+  if (!id || (req.user.type === 'CLIENT_USER' && id === req.user.id)) return { co: null };
+  const p = await findPathologist(req, id);
+  if (!p) return { error: 'Select the co-doctor from the list' };
+  return { co: { id: p.id, name: pathName(p) } };
+}
+
 async function release(req, s, h, action) {
   const due = Number(s.BillItem?.Bill?.dueAmount || 0);
   if (due > 0) return { error: `This bill has ₹${due.toFixed(2)} still due - collect it (Orders > Due Payment) before releasing the report.` };
+  const { co, error } = await coDoctorFrom(req);
+  if (error) return { error };
   const now = new Date();
   const actor = getCurrentActor();
   const accreditation = await accreditationAtRelease(req.user.clientId, s.BillItem?.testId);
   // Open revoke notes are closed by this release.
   const amendments = (h.amendments || []).map((x) => (x.status === 'Open' ? { ...x, status: 'Closed', closedAt: now } : x));
   await sequelize.transaction(async (transaction) => {
-    await s.update({ status: 'RELEASED', histo: withHistory({ ...h, amendments, stage: 'DONE', authenticatedAt: now, authenticatedBy: actor }, action) }, { transaction });
+    await s.update({ status: 'RELEASED', histo: withHistory({ ...h, amendments, stage: 'DONE', authenticatedAt: now, authenticatedBy: actor, coDoctorId: co?.id || null, coDoctorName: co?.name || null }, co ? `${action} (co-doctor ${co.name})` : action) }, { transaction });
     await Report.update({
       status: 'RELEASED', releasedAt: now, releasedByUserId: req.user.type === 'CLIENT_USER' ? req.user.id : null, releasedBy: actor,
       verifiedAt: h.verifiedAt || now, verifiedBy: h.verifiedBy || actor, ...accreditation,
@@ -518,6 +531,7 @@ async function verify(req, res) {
   if (!htmlHasContent(h.report?.diagnosis)) return res.status(400).json({ message: 'Enter the diagnosis' });
   if (!can(req)('hp-verify')) return res.status(403).json({ message: 'You do not have the Histopathology Verification screen' });
   if (action === 'authenticate' && !can(req)('hp-authenticate')) return res.status(403).json({ message: 'You do not have the Histopathology Authentication screen' });
+  if (action === 'authenticate') { const c = await coDoctorFrom(req); if (c.error) return res.status(400).json({ message: c.error }); }
   const now = new Date();
   const actor = getCurrentActor();
   h = withHistory({ ...h, stage: 'AUTHENTICATION', verifiedAt: now, verifiedBy: actor }, 'Verified');

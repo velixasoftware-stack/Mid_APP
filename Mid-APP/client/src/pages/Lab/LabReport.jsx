@@ -108,7 +108,8 @@ function ParamTableHead() {
  */
 /** The accreditation (NABL etc.) logos, printed beside the signature. */
 function AccrLogos({ accreditations }) {
-  if (!accreditations?.length) return null;
+  // An empty cell when there are none, so the signature keeps its right-hand column.
+  if (!accreditations?.length) return <div />;
   return (
     <div className="report-accreditations">
       {accreditations.map((a) => <img key={a.logoUrl} src={a.logoUrl} alt={`${a.name} accredited`} title={a.name} />)}
@@ -116,23 +117,29 @@ function AccrLogos({ accreditations }) {
   );
 }
 
-function SignatureBlock({ doctor, accreditations }) {
+/**
+ * The signing doctor (right), the accreditation logos (middle) and - on a
+ * histopathology report - the co-doctor chosen at authentication (left).
+ * compact: the smaller size used on histopathology reports.
+ */
+function SignatureBlock({ doctor, coDoctor = null, compact = false, accreditations }) {
+  const sign = (d, side) => (
+    <div style={{ textAlign: 'center', justifySelf: side }}>
+      {d.signatureUrl && (
+        <img src={d.signatureUrl} alt="Signature" style={compact ? { height: 36, maxWidth: 140, objectFit: 'contain', display: 'block', margin: '0 auto 3px' } : { height: 50, display: 'block', margin: '0 auto 4px' }} />
+      )}
+      <div style={{ minWidth: compact ? 140 : 160 }}>
+        <strong style={{ fontSize: compact ? 13 : 16 }}>{d.name}</strong>
+        {d.qualification && <div style={{ fontSize: compact ? 12 : 14, color: '#334155', marginTop: 2 }}>{d.qualification}</div>}
+        {d.designation && <div style={{ fontSize: compact ? 12 : 14, color: '#475569', marginTop: 2 }}>{d.designation}</div>}
+      </div>
+    </div>
+  );
   return (
     <div className="report-sign-row">
-      <div />
+      {doctor && coDoctor ? sign(coDoctor, 'start') : <div />}
       <AccrLogos accreditations={accreditations} />
-      {doctor ? (
-      <div style={{ textAlign: 'center', justifySelf: 'end' }}>
-        {doctor.signatureUrl && (
-          <img src={doctor.signatureUrl} alt="Signature" style={{ height: 50, display: 'block', margin: '0 auto 4px' }} />
-        )}
-        <div style={{ minWidth: 160 }}>
-          <strong style={{ fontSize: 16 }}>{doctor.name}</strong>
-          {doctor.qualification && <div style={{ fontSize: 14, color: '#334155', marginTop: 2 }}>{doctor.qualification}</div>}
-          {doctor.designation && <div style={{ fontSize: 14, color: '#475569', marginTop: 2 }}>{doctor.designation}</div>}
-        </div>
-      </div>
-      ) : <div />}
+      {doctor ? sign(doctor, 'end') : <div />}
     </div>
   );
 }
@@ -172,9 +179,9 @@ function buildUnits({ groups, trend, includeTrend, layout = 'department', accred
   // a section is a whole service group; test-wise it is one test.
   const sections = layout === 'test'
     ? groups.flatMap((g, gi) => g.tests.map((t, ti) => ({
-      id: `g${gi}-t${ti}`, name: g.name, tests: [t], doctor: t.doctor || g.doctor,
+      id: `g${gi}-t${ti}`, name: g.name, tests: [t], doctor: t.doctor || g.doctor, coDoctor: t.doctor ? t.coDoctor : g.coDoctor, compactSign: !!t.compactSign,
     })))
-    : groups.map((g, gi) => ({ id: `g${gi}`, name: g.name, tests: g.tests, doctor: g.doctor }));
+    : groups.map((g, gi) => ({ id: `g${gi}`, name: g.name, tests: g.tests, doctor: g.doctor, coDoctor: g.coDoctor, compactSign: !!g.compactSign }));
 
   let testIdx = 0;
   sections.forEach((sec, si) => {
@@ -196,7 +203,7 @@ function buildUnits({ groups, trend, includeTrend, layout = 'department', accred
     });
     // The signature, with the accreditation logos beside it (logos alone when no one signed).
     if (sec.doctor || accreditations.length) {
-      units.push({ key: `${sec.id}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={sec.doctor} accreditations={accreditations} /> });
+      units.push({ key: `${sec.id}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={sec.doctor} coDoctor={sec.coDoctor} compact={sec.compactSign} accreditations={accreditations} /> });
     }
     // Tag the section's pieces, so a page its tests carry over onto repeats the group name at its top.
     units.slice(start).forEach((u) => { u.headKey = headKey; u.groupName = sec.name || null; });
@@ -447,7 +454,8 @@ function addHistoUnits(units, t, testIdx) {
     box('amd', 'Amendment', <ul className="report-cul-list">{h.amendments.map((a, i) => <li key={i}>{a.text}{a.at ? ` (${new Date(a.at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})` : ''}</li>)}</ul>);
   }
   const by = [['Reported By', h.reportedBy], ['Verified By', h.verifiedBy], ['Authenticated By', h.authenticatedBy]].filter(([, v]) => v);
-  if (by.length) {
+  // Only when a second doctor took part - one doctor all through is shown by the signature alone.
+  if (new Set(by.map(([, v]) => v)).size > 1) {
     units.push({ key: `t${testIdx}-hp-by`, kind: 'block', testIdx, keepWithPrevious: true, node: <div className="report-cul-by">{by.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div> });
   }
 }

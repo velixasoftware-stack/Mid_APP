@@ -221,7 +221,8 @@ async function buildReportPdf(report) {
         if (hc.ancillary.length) section('ANCILLARY TESTS', hc.ancillary.map((x) => `${x.test}: ${x.result}${x.method ? ` (${x.method})` : ''}`).join('\n'));
         section('COMMENTS', hc.comments);
         if (hc.amendments.length) section('AMENDMENT', hc.amendments.map((x) => x.text).join('\n'));
-        const by = [hc.reportedBy && `Reported by: ${hc.reportedBy}`, hc.verifiedBy && `Verified by: ${hc.verifiedBy}`, hc.authenticatedBy && `Authenticated by: ${hc.authenticatedBy}`].filter(Boolean).join('     ');
+        const sameOne = new Set([hc.reportedBy, hc.verifiedBy, hc.authenticatedBy].filter(Boolean)).size <= 1;
+        const by = sameOne ? '' : [hc.reportedBy && `Reported by: ${hc.reportedBy}`, hc.verifiedBy && `Verified by: ${hc.verifiedBy}`, hc.authenticatedBy && `Authenticated by: ${hc.authenticatedBy}`].filter(Boolean).join('     ');
         if (by) { ensure(14); doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(by, SIDE, y + 6, { width: tw }); y = doc.y + 2; }
         y += 8;
         continue; // eslint-disable-line no-continue
@@ -368,17 +369,25 @@ async function buildReportPdf(report) {
       y += 52;
     }
     if (g.doctor) {
-      const img = await signature(g.doctor.signatureUrl); // eslint-disable-line no-await-in-loop
-      const h = (img ? 40 : 0) + 34 + (g.doctor.qualification ? 12 : 0);
+      // The signing doctor on the right; a histopathology co-doctor, when there is one, on the left.
+      const signers = [{ d: g.doctor, x: PAGE_W - SIDE - 170 }, ...(g.coDoctor ? [{ d: g.coDoctor, x: SIDE }] : [])];
+      const imgs = [];
+      for (const sg of signers) imgs.push(await signature(sg.d.signatureUrl)); // eslint-disable-line no-await-in-loop
+      const anyImg = imgs.some(Boolean);
+      const h = (anyImg ? 40 : 0) + 34 + (signers.some((sg) => sg.d.qualification) ? 12 : 0);
       ensure(Math.max(h, 44) + 10);
-      const x = PAGE_W - SIDE - 170;
       y += 8;
       drawAccr(y, h);
-      if (img) { try { doc.image(img, x + 35, y, { fit: [100, 38], align: 'center' }); } catch { /* unreadable signature image */ } y += 40; }
-      doc.fillColor(DARK).font('Helvetica-Bold').fontSize(11).text(g.doctor.name || '', x, y, { width: 170, align: 'center' });
-      if (g.doctor.qualification) doc.fillColor('#334155').font('Helvetica').fontSize(9.5).text(g.doctor.qualification, x, doc.y + 1, { width: 170, align: 'center' });
-      if (g.doctor.designation) doc.fillColor('#475569').font('Helvetica').fontSize(9.5).text(g.doctor.designation, x, doc.y + 1, { width: 170, align: 'center' });
-      y = doc.y + 6;
+      let bottom = y;
+      signers.forEach((sg, i) => {
+        let yy = y;
+        if (anyImg) { if (imgs[i]) { try { doc.image(imgs[i], sg.x + 35, yy, { fit: [100, 38], align: 'center' }); } catch { /* unreadable signature image */ } } yy += 40; }
+        doc.fillColor(DARK).font('Helvetica-Bold').fontSize(11).text(sg.d.name || '', sg.x, yy, { width: 170, align: 'center' });
+        if (sg.d.qualification) doc.fillColor('#334155').font('Helvetica').fontSize(9.5).text(sg.d.qualification, sg.x, doc.y + 1, { width: 170, align: 'center' });
+        if (sg.d.designation) doc.fillColor('#475569').font('Helvetica').fontSize(9.5).text(sg.d.designation, sg.x, doc.y + 1, { width: 170, align: 'center' });
+        bottom = Math.max(bottom, doc.y);
+      });
+      y = bottom + 6;
     }
   }
   if (accreditations.length && tests.some((t) => !t.accreditationLogoPath)) {

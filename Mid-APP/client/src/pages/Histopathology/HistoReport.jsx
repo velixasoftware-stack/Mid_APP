@@ -4,7 +4,7 @@ import api from '../../api/client';
 import LabReport from '../Lab/LabReport';
 import RichEditor from '../../components/RichEditor';
 import {
-  useCaseList, ListFilters, CaseTable, CaseHead, StagePill, CaseFiles, HistoryTable, Modal, useCan, when, who,
+  useCaseList, ListFilters, CaseTable, CaseHead, StagePill, PathologistPicker, CaseFiles, HistoryTable, Modal, useCan, when, who,
 } from './common';
 
 const FILTERS = [['TODO', 'All to do'], ['REVIEW', 'To Report'], ['VERIFICATION', 'Pending Verification'], ['AUTHENTICATION', 'Pending Authentication'], ['DONE', 'Released']];
@@ -111,10 +111,12 @@ export default function HistoReport({ initialId }) {
   const editable = (atReview && can('hp-report')) || (atVerify && can('hp-verify')) || (atAuth && can('hp-authenticate'));
   const body = () => ({ ...r, synoptic: r.synoptic.filter((x) => x.label && x.value), ancillary: r.ancillary.filter((x) => x.test), ...(amend.trim() ? { amendment: amend.trim() } : {}) });
 
+  const [coDoc, setCoDoc] = useState({ name: '', id: null }); // optional co-doctor, signs beside the authenticator
+  useEffect(() => { setCoDoc({ name: '', id: null }); }, [sel]);
   async function act(path, extra = {}, after = 'close') {
     setBusy(true); setMsg(null);
     try {
-      const { data } = await api.post(`/histo/cases/${d.id}/${path}`, { ...body(), ...extra });
+      const { data } = await api.post(`/histo/cases/${d.id}/${path}`, { ...body(), ...extra, ...(coDoc.id ? { coDoctorId: coDoc.id } : {}) });
       setMsg({ ok: true, text: data.message });
       await list.load();
       if (after === 'close') setSel(null); else await loadDetail(d.id, true);
@@ -243,6 +245,11 @@ export default function HistoReport({ initialId }) {
                       {amendments.map((a, i) => <li key={i}><b>{a.kind}{a.status ? ` (${a.status})` : ''}</b><span>{a.text || a.reason} – {who(a.by)} · {when(a.at)}</span></li>)}
                     </ul>
                   ) : <p className="cell-sub">No amendments.</p>}
+                  {(atAuth || (atVerify && can('hp-authenticate'))) && editable && (
+                    <div className="mb-full mb-field"><span>Co-doctor (optional – both signatures print on the report)</span>
+                      <PathologistPicker value={coDoc.name} pathologistId={coDoc.id} onChange={(name, id) => setCoDoc({ name, id })} />
+                    </div>
+                  )}
                   {(atAuth || (atVerify && can('hp-authenticate'))) && editable && (
                     <label className="mb-full"><span>Amendment note{d.revoked ? ' * (printed on the report)' : ' (only if the report is amended)'}</span>
                       <textarea rows={2} maxLength={500} value={amend} onChange={(e) => setAmend(e.target.value)} placeholder="e.g. Diagnosis line revised after review of deeper levels." />
