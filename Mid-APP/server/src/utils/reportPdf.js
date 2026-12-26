@@ -29,6 +29,11 @@ function fmtDateTime(d) {
   const hh = String(((h + 11) % 12) + 1).padStart(2, '0');
   return `${String(t.getUTCDate()).padStart(2, '0')}-${MONTHS[t.getUTCMonth()]}-${t.getUTCFullYear()} ${hh}:${String(t.getUTCMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
+// Histopathology: Reported By / Verified By, and Authenticated By only when a different doctor authenticated.
+const histoSigners = (h) => {
+  const authOther = h.authenticatedBy && ![h.reportedBy, h.verifiedBy].includes(h.authenticatedBy);
+  return [['Reported By', h.reportedBy], ['Verified By', h.verifiedBy], ['Authenticated By', authOther ? h.authenticatedBy : null]].filter(([, v]) => v);
+};
 const doctorLabel = (n) => {
   const s = String(n || '').trim();
   if (!s || /^(dr\.?\s*)?self$/i.test(s)) return 'Self';
@@ -221,9 +226,8 @@ async function buildReportPdf(report) {
         if (hc.ancillary.length) section('ANCILLARY TESTS', hc.ancillary.map((x) => `${x.test}: ${x.result}${x.method ? ` (${x.method})` : ''}`).join('\n'));
         section('COMMENTS', hc.comments);
         if (hc.amendments.length) section('AMENDMENT', hc.amendments.map((x) => x.text).join('\n'));
-        // Authenticated by only when a different doctor authenticated (the same doctor is not repeated).
-        const authOther = hc.authenticatedBy && ![hc.reportedBy, hc.verifiedBy].includes(hc.authenticatedBy);
-        const by = [hc.reportedBy && `Reported by: ${hc.reportedBy}`, hc.verifiedBy && `Verified by: ${hc.verifiedBy}`, authOther && `Authenticated by: ${hc.authenticatedBy}`].filter(Boolean).join('     ');
+        // With a signature the signers print on its line (below); without one, here.
+        const by = g.doctor && g.compactSign ? '' : histoSigners(hc).map(([k, v]) => `${k}: ${v}`).join('     ');
         if (by) { ensure(14); doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(by, SIDE, y + 6, { width: tw }); y = doc.y + 2; }
         y += 8;
         continue; // eslint-disable-line no-continue
@@ -370,8 +374,11 @@ async function buildReportPdf(report) {
       y += 52;
     }
     if (g.doctor) {
-      // The signing doctor on the right; a histopathology co-doctor, when there is one, on the left.
-      const signers = [{ d: g.doctor, x: PAGE_W - SIDE - 170 }, ...(g.coDoctor ? [{ d: g.coDoctor, x: SIDE }] : [])];
+      // The signing doctor on the right; a histopathology co-doctor, when there is one, beside it
+      // (on the left of the row when there are no Reported / Verified By names there).
+      const lastHisto = g.compactSign ? [...g.tests].reverse().find((t) => t.histo)?.histo : null;
+      const byLine = lastHisto ? histoSigners(lastHisto) : [];
+      const signers = [{ d: g.doctor, x: PAGE_W - SIDE - 170 }, ...(g.coDoctor ? [{ d: g.coDoctor, x: byLine.length ? PAGE_W - SIDE - 340 : SIDE }] : [])];
       const imgs = [];
       for (const sg of signers) imgs.push(await signature(sg.d.signatureUrl)); // eslint-disable-line no-await-in-loop
       const anyImg = imgs.some(Boolean);
@@ -388,6 +395,12 @@ async function buildReportPdf(report) {
         if (sg.d.designation) doc.fillColor('#475569').font('Helvetica').fontSize(9.5).text(sg.d.designation, sg.x, doc.y + 1, { width: 170, align: 'center' });
         bottom = Math.max(bottom, doc.y);
       });
+      // Reported By / Verified By on the same line, bottom-aligned with the signature.
+      byLine.forEach(([k, v], i) => {
+        const bx = SIDE + i * 120;
+        doc.fillColor('#64748b').font('Helvetica').fontSize(8).text(k, bx, bottom - 22, { width: 115 });
+        doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text(v, bx, bottom - 12, { width: 115 });
+      });
       y = bottom + 6;
     }
   }
@@ -400,8 +413,11 @@ async function buildReportPdf(report) {
   // No numeric values (radiology / culture only): no 'highlighted values' note.
   const noValues = tests.every((t) => t.radiology || t.culture || t.histo);
   const disclaimer = noValues ? 'This is a system-generated report. Please correlate clinically.' : 'This is a system-generated report. Highlighted values are outside the normal reference range. Please correlate clinically.';
-  ensure(24);
-  doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(disclaimer, SIDE, y + 8, { width: tw });
+  // Histopathology-only reports print no system-generated note.
+  if (!tests.every((t) => t.histo)) {
+    ensure(24);
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(disclaimer, SIDE, y + 8, { width: tw });
+  }
 
   // Page numbers.
   const range = doc.bufferedPageRange();

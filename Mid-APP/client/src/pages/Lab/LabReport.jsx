@@ -122,7 +122,15 @@ function AccrLogos({ accreditations }) {
  * histopathology report - the co-doctor chosen at authentication (left).
  * compact: the smaller size used on histopathology reports.
  */
-function SignatureBlock({ doctor, coDoctor = null, compact = false, accreditations }) {
+/** Histopathology: Reported By / Verified By (and Authenticated By only when a different doctor authenticated). */
+function histoSigners(h) {
+  if (!h) return [];
+  const authOther = h.authenticatedBy && ![h.reportedBy, h.verifiedBy].includes(h.authenticatedBy);
+  return [['Reported By', h.reportedBy], ['Verified By', h.verifiedBy], ['Authenticated By', authOther ? h.authenticatedBy : null]].filter(([, v]) => v);
+}
+
+// by: [label, name] pairs printed on the same line as the signature (histopathology).
+function SignatureBlock({ doctor, coDoctor = null, compact = false, by = [], accreditations }) {
   const sign = (d, side) => (
     <div style={{ textAlign: 'center', justifySelf: side }}>
       {d.signatureUrl && (
@@ -135,6 +143,16 @@ function SignatureBlock({ doctor, coDoctor = null, compact = false, accreditatio
       </div>
     </div>
   );
+  if (by.length) {
+    return (
+      <div className="report-sign-row report-sign-line">
+        {by.map(([k, v]) => <div key={k} className="report-sign-by"><span>{k}</span><b>{v}</b></div>)}
+        {accreditations?.length ? <AccrLogos accreditations={accreditations} /> : null}
+        {doctor && coDoctor && sign(coDoctor, 'auto')}
+        {doctor && sign(doctor, 'auto')}
+      </div>
+    );
+  }
   return (
     <div className="report-sign-row">
       {doctor && coDoctor ? sign(coDoctor, 'start') : <div />}
@@ -196,21 +214,24 @@ function buildUnits({ groups, trend, includeTrend, layout = 'department', accred
         </div>
       ),
     });
+    // Histopathology with a signature: the signers print on the signature's line, not under the case.
+    const sigBy = sec.compactSign && sec.doctor ? histoSigners([...sec.tests].reverse().find((t) => t.histo)?.histo) : [];
     sec.tests.forEach((t) => {
       const rows = (t.barcode && trendByBarcode.get(t.barcode)) || [];
       rows.forEach((r) => placed.add(r));
-      addTestUnits(units, t, testIdx++, rows);
+      addTestUnits(units, sigBy.length && t.histo ? { ...t, histo: { ...t.histo, signersInSign: true } } : t, testIdx++, rows);
     });
     // The signature, with the accreditation logos beside it (logos alone when no one signed).
     if (sec.doctor || accreditations.length) {
-      units.push({ key: `${sec.id}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={sec.doctor} coDoctor={sec.coDoctor} compact={sec.compactSign} accreditations={accreditations} /> });
+      units.push({ key: `${sec.id}-sig`, kind: 'block', testIdx: null, keepWithPrevious: true, node: <SignatureBlock doctor={sec.doctor} coDoctor={sec.coDoctor} compact={sec.compactSign} by={sigBy} accreditations={accreditations} /> });
     }
     // Tag the section's pieces, so a page its tests carry over onto repeats the group name at its top.
     units.slice(start).forEach((u) => { u.headKey = headKey; u.groupName = sec.name || null; });
   });
   // No numeric values on the report (radiology / culture only): no 'highlighted values' note.
   const onlyRadiology = groups.every((g) => g.tests.every((t) => t.radiology || t.culture || t.histo));
-  addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0, accreditationNote, onlyRadiology });
+  const onlyHisto = groups.every((g) => g.tests.every((t) => t.histo));
+  addTrailingUnits(units, { unplacedTrend: trendRows.filter((r) => !placed.has(r)), hasTrend: trendRows.length > 0, accreditationNote, onlyRadiology, onlyHisto });
   return units;
 }
 
@@ -453,9 +474,7 @@ function addHistoUnits(units, t, testIdx) {
   if (h.amendments?.length) {
     box('amd', 'Amendment', <ul className="report-cul-list">{h.amendments.map((a, i) => <li key={i}>{a.text}{a.at ? ` (${new Date(a.at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})` : ''}</li>)}</ul>);
   }
-  // Authenticated By only when a different doctor authenticated (the same doctor is not repeated).
-  const authOther = h.authenticatedBy && ![h.reportedBy, h.verifiedBy].includes(h.authenticatedBy);
-  const by = [['Reported By', h.reportedBy], ['Verified By', h.verifiedBy], ['Authenticated By', authOther ? h.authenticatedBy : null]].filter(([, v]) => v);
+  const by = h.signersInSign ? [] : histoSigners(h);
   if (by.length) {
     units.push({ key: `t${testIdx}-hp-by`, kind: 'block', testIdx, keepWithPrevious: true, node: <div className="report-cul-by">{by.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div> });
   }
@@ -559,7 +578,7 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
 
 // After every group: any trend row not matched to a test on the report (e.g.
 // from an older server without barcodes), then the disclaimer.
-function addTrailingUnits(units, { unplacedTrend, hasTrend, accreditationNote, onlyRadiology = false }) {
+function addTrailingUnits(units, { unplacedTrend, hasTrend, accreditationNote, onlyRadiology = false, onlyHisto = false }) {
   if (unplacedTrend.length > 0) {
     units.push({
       key: 'trend-head', kind: 'block', testIdx: null, keepWithNext: true,
@@ -571,6 +590,12 @@ function addTrailingUnits(units, { unplacedTrend, hasTrend, accreditationNote, o
     }));
   }
 
+  // Histopathology-only reports print no system-generated note (an accreditation note still prints).
+  if (onlyHisto && !accreditationNote) return;
+  if (onlyHisto) {
+    units.push({ key: 'disclaimer', kind: 'block', testIdx: null, keepWithPrevious: true, node: <p style={{ paddingTop: 18, margin: 0, fontSize: 12, color: '#64748b' }}>{accreditationNote}</p> });
+    return;
+  }
   units.push({
     key: 'disclaimer', kind: 'block', testIdx: null, keepWithPrevious: true,
     node: (

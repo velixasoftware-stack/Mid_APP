@@ -3021,3 +3021,8 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .hp-head-toggle { top: auto; bottom: -14px; right: auto; left: 50%; transform: translateX(-50%); }
 .hp-head-folded { padding-top: 8px; padding-bottom: 12px; }
 .hp-head-folded .mb-head-main { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Histopathology: Reported By / Verified By on the same line as the signature */
+.report-sign-line { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.report-sign-by { display: flex; flex-direction: column; font-size: 12px; padding-bottom: 2px; }
+.report-sign-by span { color: #64748b; font-size: 11px; }
