@@ -453,9 +453,10 @@ function addHistoUnits(units, t, testIdx) {
   if (h.amendments?.length) {
     box('amd', 'Amendment', <ul className="report-cul-list">{h.amendments.map((a, i) => <li key={i}>{a.text}{a.at ? ` (${new Date(a.at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})` : ''}</li>)}</ul>);
   }
-  const by = [['Reported By', h.reportedBy], ['Verified By', h.verifiedBy], ['Authenticated By', h.authenticatedBy]].filter(([, v]) => v);
-  // Only when a second doctor took part - one doctor all through is shown by the signature alone.
-  if (new Set(by.map(([, v]) => v)).size > 1) {
+  // Authenticated By only when a different doctor authenticated (the same doctor is not repeated).
+  const authOther = h.authenticatedBy && ![h.reportedBy, h.verifiedBy].includes(h.authenticatedBy);
+  const by = [['Reported By', h.reportedBy], ['Verified By', h.verifiedBy], ['Authenticated By', authOther ? h.authenticatedBy : null]].filter(([, v]) => v);
+  if (by.length) {
     units.push({ key: `t${testIdx}-hp-by`, kind: 'block', testIdx, keepWithPrevious: true, node: <div className="report-cul-by">{by.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div> });
   }
 }

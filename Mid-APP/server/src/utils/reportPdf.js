@@ -221,8 +221,9 @@ async function buildReportPdf(report) {
         if (hc.ancillary.length) section('ANCILLARY TESTS', hc.ancillary.map((x) => `${x.test}: ${x.result}${x.method ? ` (${x.method})` : ''}`).join('\n'));
         section('COMMENTS', hc.comments);
         if (hc.amendments.length) section('AMENDMENT', hc.amendments.map((x) => x.text).join('\n'));
-        const sameOne = new Set([hc.reportedBy, hc.verifiedBy, hc.authenticatedBy].filter(Boolean)).size <= 1;
-        const by = sameOne ? '' : [hc.reportedBy && `Reported by: ${hc.reportedBy}`, hc.verifiedBy && `Verified by: ${hc.verifiedBy}`, hc.authenticatedBy && `Authenticated by: ${hc.authenticatedBy}`].filter(Boolean).join('     ');
+        // Authenticated by only when a different doctor authenticated (the same doctor is not repeated).
+        const authOther = hc.authenticatedBy && ![hc.reportedBy, hc.verifiedBy].includes(hc.authenticatedBy);
+        const by = [hc.reportedBy && `Reported by: ${hc.reportedBy}`, hc.verifiedBy && `Verified by: ${hc.verifiedBy}`, authOther && `Authenticated by: ${hc.authenticatedBy}`].filter(Boolean).join('     ');
         if (by) { ensure(14); doc.fillColor('#475569').font('Helvetica').fontSize(8.5).text(by, SIDE, y + 6, { width: tw }); y = doc.y + 2; }
         y += 8;
         continue; // eslint-disable-line no-continue
