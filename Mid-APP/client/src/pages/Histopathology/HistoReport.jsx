@@ -163,7 +163,7 @@ export default function HistoReport({ initialId }) {
                 <h3 className="mb-sec">Case {d.accessionNo || d.sid}</h3>
                 <StagePill stage={d.stage} revoked={!!d.revoked} />
               </div>
-              <CaseHead d={d} />
+              <CaseHead d={d} collapsible />
               <div className="hp-report-scroll">
               {d.revoked && <div className="mb-warn">Report revoked {when(d.revoked.at)} – {d.revoked.reason}. Correct it, write the amendment note and authenticate again.</div>}
               {!['REVIEW', 'VERIFICATION', 'AUTHENTICATION', 'DONE'].includes(d.stage) && <div className="mb-warn">This case is at {d.stageLabel} – it can be reported once its slides are stained.</div>}

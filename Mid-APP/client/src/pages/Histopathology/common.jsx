@@ -146,10 +146,33 @@ export function CaseTable({ list, rows = list.shown, selectedId, onSelect, colum
 }
 
 /** Patient + case box at the top of a selected case. */
-export function CaseHead({ d, right = null }) {
+// collapsible: an arrow on the card's bottom edge folds it to one line (remembered).
+export function CaseHead({ d, right = null, collapsible = false }) {
   const a = d.histo?.accession || {};
+  const [folded, setFolded] = useState(() => collapsible && localStorage.getItem('vl_hp_head_folded') === '1');
+  const toggle = () => setFolded((v) => { localStorage.setItem('vl_hp_head_folded', v ? '0' : '1'); return !v; });
+  const arrow = collapsible && (
+    <button type="button" className="lab-edge-toggle hp-head-toggle" onClick={toggle}
+      aria-label={folded ? 'Show patient details' : 'Hide patient details'} title={folded ? 'Show patient details' : 'Hide patient details'}>
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+        {folded ? <path d="M6 6l6 6 6-6M6 12l6 6 6-6" /> : <path d="M6 18l6-6 6 6M6 12l6-6 6 6" />}
+      </svg>
+    </button>
+  );
+  if (folded) {
+    return (
+      <div className="mb-head hp-head-folded">
+        <div className="mb-head-main">
+          <strong>{d.patient}</strong>
+          <span className="cell-sub"> · {ageGender(d)} · Case No. <b>{d.accessionNo || 'Not accessioned'}</b> · SID <b>{d.sid}</b>{d.assignedTo ? <> · Pathologist <b>{d.assignedTo}</b></> : null}</span>
+        </div>
+        {right}
+        {arrow}
+      </div>
+    );
+  }
   return (
-    <div className="mb-head">
+    <div className={`mb-head${collapsible ? ' hp-head-collapsible' : ''}`}>
       <div className="mb-avatar">👤</div>
       <div className="mb-head-main">
         <strong>{d.patient}</strong>
@@ -169,6 +192,7 @@ export function CaseHead({ d, right = null }) {
         {(a.clinicalHistory || d.clinicalNotes) && <div className="mb-notes">Clinical history: {a.clinicalHistory || d.clinicalNotes}</div>}
       </div>
       {right}
+      {arrow}
     </div>
   );
 }

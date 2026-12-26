@@ -3015,3 +3015,9 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
   .mb-grid.hp-list-hidden > .mb-list { display: none; }
 }
 @media (max-width: 1100px) { .hp-list-toggle { display: none; } }
+
+/* Histopathology report: arrow on the patient card's bottom edge folds it to one line */
+.hp-head-collapsible, .hp-head-folded { position: relative; margin-bottom: 18px; }
+.hp-head-toggle { top: auto; bottom: -14px; right: auto; left: 50%; transform: translateX(-50%); }
+.hp-head-folded { padding-top: 8px; padding-bottom: 12px; }
+.hp-head-folded .mb-head-main { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
