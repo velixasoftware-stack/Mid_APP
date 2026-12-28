@@ -421,6 +421,8 @@ async function getBill(req, res) {
   const { clientId } = req.user;
   const bill = await Bill.findOne({ where: { id: req.params.id, clientId }, include: [...billIncludes, Client] });
   if (!bill) return res.status(404).json({ message: 'Bill not found' });
+  // The receipt's QR code opens /o/<reportToken> - this order's tests and ready reports.
+  if (!bill.reportToken) await bill.update({ reportToken: require('crypto').randomBytes(16).toString('hex') });
   // A credit bill's payment status comes from the payor invoice it was put
   // on: DUE until invoiced, then the invoice's PENDING / PARTIALLY_COLLECTED
   // / COLLECTED - shown on the receipt instead of "Paid by Patient".

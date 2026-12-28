@@ -15,6 +15,7 @@ import ClientMessaging from './pages/ChiefAdmin/ClientMessaging';
 import LabIntegration from './pages/ChiefAdmin/LabIntegration';
 import ClientDataReset from './pages/ChiefAdmin/ClientDataReset';
 import PublicReport from './pages/PublicReport';
+import PublicOrder from './pages/PublicOrder';
 import PayorPortal from './pages/PayorPortal';
 import ChiefAdminTickets from './pages/ChiefAdmin/Tickets';
 import Integrations from './pages/ChiefAdmin/Integrations';
@@ -69,6 +70,7 @@ export default function App() {
       <Route path="/chief-admin/login" element={<Login variant="chief" />} />
       {/* No login: the QR code printed on a lab report opens this. */}
       <Route path="/r/:token" element={<PublicReport />} />
+      <Route path="/o/:token" element={<PublicOrder />} />
       {/* A payor's own login: book tests under its name and print its reports. */}
       <Route path="/payor/login" element={<Login variant="payor" />} />
       <Route path="/payor" element={<ProtectedRoute type="PAYOR_USER"><PayorPortal /></ProtectedRoute>} />

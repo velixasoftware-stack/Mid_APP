@@ -652,6 +652,41 @@ async function getPublicReport(req, res) {
   return res.json({ ...report, reportToken: token, isPublic: true });
 }
 
+// GET /api/public/orders/:token - no login: what the QR code on the bill
+// receipt opens. Only that one order (the bill whose 32-hex random token it
+// is): its tests and whether each report is ready. Ready (released) ones are
+// viewed / printed from /r/<token>, which shows released tests only.
+async function getPublicOrder(req, res) {
+  const token = String(req.params.token || '');
+  if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).json({ message: 'Order not found' });
+  const bill = await Bill.findOne({
+    where: { reportToken: token },
+    include: [
+      Patient, Client,
+      { model: BillItem, include: [{ model: TestMaster, attributes: ['testName'] }, { model: Sample, attributes: ['id', 'status'], include: [{ model: Report, attributes: ['status'] }] }] },
+    ],
+  });
+  if (!bill) return res.status(404).json({ message: 'Order not found' });
+  const tests = (bill.BillItems || [])
+    .filter((i) => i.status !== 'CANCELLED')
+    .sort((a, b) => a.id - b.id)
+    .map((i) => {
+      const released = i.Sample?.Report?.status === 'RELEASED';
+      const collected = i.Sample && !['PENDING_COLLECTION'].includes(i.Sample.status);
+      return { name: i.TestMaster?.testName || 'Test', status: released ? 'READY' : (collected ? 'IN_PROGRESS' : 'PENDING') };
+    });
+  const p = bill.Patient || {};
+  const c = bill.Client || {};
+  return res.json({
+    lab: { name: c.brandingName || c.clientName, mobile: c.brandingMobile || c.mobile || null, logoUrl: c.reportLogoPath || null },
+    billNo: bill.billNo,
+    billDate: bill.walkInDate || bill.createdAt,
+    patient: { name: p.name, umr: p.umr, age: p.age, ageUnit: p.ageUnit, gender: p.gender },
+    tests,
+    readyCount: tests.filter((t) => t.status === 'READY').length,
+  });
+}
+
 // GET /api/public/reports/:token/pdf - the same report (released tests only)
 // as a PDF, for the WhatsApp/email attachment and the Download PDF button.
 // Same rule as above: only the exact random token opens it, no login.
@@ -1363,6 +1398,6 @@ module.exports = {
   sendBackSample, accessionSample, grossSample,
   listSamples, getSample, collectSample, collectSamples, receiveSamples, enterResults, verifySample, releaseSample, revokeReport, revokeReports, getBillReport, getPublicReport, getBillTrendReport, shareReport,
   getPreviousResults, getPendingTests,
-  getPublicReportPdf, buildBillReport,
+  getPublicReportPdf, buildBillReport, getPublicOrder,
   saveSampleResults,
 };

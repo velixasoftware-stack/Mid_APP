@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { numberToWords } from '../utils/numberToWords';
 import { doctorLabel, patientLabel } from '../utils/format';
 
@@ -72,7 +74,21 @@ function PaymentLines({ bill }) {
   );
 }
 
+// QR code for this order only: /o/<the bill's random token> - its tests and approved reports.
+function useOrderQr(token) {
+  const [img, setImg] = useState('');
+  useEffect(() => {
+    if (!token) return undefined;
+    let alive = true;
+    QRCode.toDataURL(`${window.location.origin}/o/${token}`, { margin: 1, width: 200, errorCorrectionLevel: 'M' })
+      .then((u) => { if (alive) setImg(u); }).catch(() => {});
+    return () => { alive = false; };
+  }, [token]);
+  return img;
+}
+
 export default function BillReceiptSheet({ bill }) {
+  const qr = useOrderQr(bill.reportToken);
   const totalRefunded = bill.BillItems.reduce(
     (sum, item) => sum + (item.Refunds || []).reduce((s, r) => s + Number(r.amount), 0), 0,
   );
@@ -114,7 +130,7 @@ export default function BillReceiptSheet({ bill }) {
   return (
     <div className="report-sheet bill-receipt">
       <div className="bill-receipt-box">
-        <div className="bill-receipt-header">
+        <div className={`bill-receipt-header${qr ? ' has-qr' : ''}`}>
           <div className="bill-receipt-logo">
             {bill.Client?.reportLogoPath
               ? <img src={bill.Client.reportLogoPath} alt="Logo" />
@@ -131,6 +147,12 @@ export default function BillReceiptSheet({ bill }) {
             <div><span>Client Name</span><strong>{bill.Payor?.name || '-'}</strong></div>
             <div><span>Mobile No</span><strong>{bill.Patient?.mobile || '—'}</strong></div>
           </div>
+          {qr && (
+            <div className="bill-receipt-qr" title="Scan to see this order's tests and print approved reports">
+              <img src={qr} alt="QR code - this order's tests and reports" />
+              <span>Scan for reports</span>
+            </div>
+          )}
         </div>
 
         <h3 className="bill-receipt-title">Bill Cum Receipt</h3>
