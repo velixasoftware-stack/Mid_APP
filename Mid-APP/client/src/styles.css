@@ -3055,3 +3055,12 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .po-actions .cell-sub { margin-top: 8px; }
 .po-wait { margin-top: 16px; text-align: center; color: #92400e; font-weight: 600; }
 @media (max-width: 480px) { .po-patient { grid-template-columns: 1fr; } }
+
+/* Public report (QR / shared link) on a phone: the A4 layout kept as is and scaled to the screen width (see PublicReport.jsx). */
+@media screen {
+  .public-report-fit { padding: 6px; }
+  .public-report-fit .report-screen-only,
+  .public-report-fit .report-print-pages.report-screen-paged { width: 820px; max-width: none; zoom: var(--report-fit); }
+  .public-report-fit .report-sheet { padding: 32px; }
+  .public-report-fit .report-sheet table { display: table; white-space: normal; overflow: visible; }
+}
