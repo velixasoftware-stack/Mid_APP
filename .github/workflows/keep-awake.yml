@@ -1,0 +1,39 @@
+# Keeps the two Render free-plan servers awake during lab working hours, so the
+# first visitor doesn't get Render's "Performing security verification" /
+# "Too Many Requests" page while a sleeping server wakes up (~1 minute).
+#
+# Window: 08:00-19:00 India time (02:30-13:30 UTC), every 5 minutes. Render
+# free services sleep after 15 minutes idle; 5 minutes leaves room for
+# GitHub's scheduling delays. Outside the window the servers sleep as before.
+#
+# Render gives about 750 free instance hours a month per account: 11 h/day for
+# both servers is about 680 h. Widening the window can run out of hours and
+# get the services suspended until the next month - upgrade the Render
+# instance type instead if they must stay awake all day.
+name: Keep servers awake
+
+on:
+  schedule:
+    - cron: '30-55/5 2 * * *'   # 08:00-08:25 IST
+    - cron: '*/5 3-12 * * *'    # 08:30-18:25 IST
+    - cron: '0-30/5 13 * * *'   # 18:30-19:00 IST
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Ping demo.thevelixa.in and lims API
+        run: |
+          for url in https://demo.thevelixa.in/api/health https://velixa-lims-sg.onrender.com/api/health; do
+            # Up to 3 tries: a sleeping server takes ~1 minute to answer.
+            for i in 1 2 3; do
+              code=$(curl -s -o /dev/null -m 70 -w '%{http_code}' "$url" || true)
+              echo "$url -> $code"
+              [ "$code" = "200" ] && break
+              sleep 10
+            done
+          done
