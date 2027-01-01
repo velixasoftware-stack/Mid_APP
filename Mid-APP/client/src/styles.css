@@ -3107,7 +3107,6 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
 .review-interpretation-card select { width: 100%; max-width: 420px; margin: 0 0 6px; }
 @media (max-width: 700px) { .rt-input select { height: 34px; font-size: 16px; } }
 .rt-input input.rt-typed { width: 130px; }
-.release-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0; text-align: left; }
 
 /* Sub headings inside a test - Test Parameters and the report */
 .report-param-table tr.report-sub-heading td { width: auto; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; padding-top: 6px; }
