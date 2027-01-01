@@ -1,3 +1,5 @@
+import { reportUploadStatus } from '../utils/outsourceReport';
+
 // Shared test-status visuals for the Orders list and the Laboratory queue, so a
 // colour means the same stage everywhere. A "test" here is any object with
 // { testName, status, itemStatus? }: status is the Sample status, itemStatus
@@ -99,6 +101,12 @@ export function TestStatusDetail({ tests }) {
               <span className="test-card-name" title={t.testName}>{t.testName}</span>
               <StatusPill status={key} />
             </div>
+            {t.outsource && key !== 'CANCELLED' && (
+              <div className="cell-sub">
+                Sent to {t.outsource.labName || 'outside lab'}{' '}
+                <span className={`badge ${reportUploadStatus(t.outsource).badge}`}>{reportUploadStatus(t.outsource).label}</span>
+              </div>
+            )}
             {key === 'CANCELLED' ? (
               <div className="test-card-cancelled">Cancelled{Number(t.refundedAmount) > 0 ? ` · ₹${Number(t.refundedAmount).toFixed(2)} refunded` : ''}</div>
             ) : (

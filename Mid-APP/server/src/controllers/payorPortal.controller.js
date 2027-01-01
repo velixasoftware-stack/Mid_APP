@@ -5,6 +5,7 @@ const {
   Bill, BillItem, Client, ClientLocation, ClientTestPrice, ClientTestShortName, Patient, Payor, PayorTestPrice,
   PayorUser, Report, Sample, TestMaster,
 } = require('../models');
+const { isSentOut, IN_HOUSE } = require('../utils/sentOut');
 const { applyLocationPrices } = require('../utils/location');
 const { isBillableForClient } = require('../utils/testStatus');
 const { radiologyOn } = require('../utils/radiology');
@@ -125,6 +126,8 @@ function stage(item) {
   if (item.status === 'CANCELLED' || item.Sample?.status === 'CANCELLED') return 'Cancelled';
   const s = item.Sample;
   if (!s) return 'Booked';
+  // An outside lab's report is printed at the lab - it isn't on the online report.
+  if (isSentOut(item)) return item.outsourceReportId ? 'Report at Lab' : 'In Process';
   if (s.status === 'RELEASED') return 'Report Ready';
   if (s.status === 'PENDING_COLLECTION') return 'Sample Pending';
   return 'In Process';
@@ -179,7 +182,7 @@ async function reportLink(req, res) {
   const { clientId, payorId } = req.user;
   const bill = await Bill.findOne({ where: { id: req.params.id, clientId, payorId } });
   if (!bill) return res.status(404).json({ message: 'Bill not found' });
-  const released = await Sample.count({ where: { clientId, status: 'RELEASED' }, include: [{ model: BillItem, where: { billId: bill.id }, attributes: [] }] });
+  const released = await Sample.count({ where: { clientId, status: 'RELEASED' }, include: [{ model: BillItem, where: { billId: bill.id, ...IN_HOUSE }, attributes: [] }] });
   if (!released) return res.status(400).json({ message: 'No report is ready for this bill yet' });
   if (!bill.reportToken) await bill.update({ reportToken: crypto.randomBytes(16).toString('hex') });
   return res.json({ token: bill.reportToken });

@@ -4,6 +4,7 @@ const { authenticate } = require('../middleware/auth.middleware');
 const { requireScreen, requireClientAdmin } = require('../middleware/role.middleware');
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
 const testCtrl = require('../controllers/testMaster.controller');
+const subHeadingCtrl = require('../controllers/subHeading.controller');
 const shortNameCtrl = require('../controllers/clientTestShortName.controller');
 
 const upload = multer({ storage: multer.memoryStorage() });
@@ -15,6 +16,10 @@ router.use(authenticate, requireActiveSubscription, requireScreen('test-paramete
 
 router.get('/tests', testCtrl.listTests);
 router.put('/tests/:testId/specimen', testCtrl.setClientSpecimen); // this client's own specimen (not Chief Admin's)
+// This client's own sub headings inside a test on its reports.
+router.post('/tests/:testId/sub-headings', subHeadingCtrl.addSubHeading);
+router.put('/tests/:testId/sub-headings/:headingId', subHeadingCtrl.updateSubHeading);
+router.delete('/tests/:testId/sub-headings/:headingId', subHeadingCtrl.deleteSubHeading);
 router.post('/tests/:testId/parameters', testCtrl.addParameter);
 router.post('/tests/:testId/parameters/:parameterId/assign', testCtrl.assignParameter);
 router.put('/tests/:testId/parameter-order', testCtrl.reorderParameters);
@@ -28,6 +33,7 @@ router.put('/parameters/:parameterId/ranges/:rangeId', testCtrl.updateNormalRang
 router.put('/parameters/:parameterId/ranges/:rangeId/text', testCtrl.updateNormalRange); // just its printed text
 router.put('/parameters/:parameterId/normal-range-text', testCtrl.setNormalRangeText); // printed reference range
 router.delete('/parameters/:parameterId/customization', testCtrl.resetParameterRanges); // back to Chief Admin's ranges
+router.put('/parameters/:parameterId/suggestions', testCtrl.setParameterSuggestions); // results to pick from at result entry
 router.put('/parameters/:parameterId/trend', testCtrl.setParameterTrend); // show this parameter's trend on reports
 
 router.get('/test-shortname', shortNameCtrl.listShortNames);

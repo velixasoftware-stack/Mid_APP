@@ -4,6 +4,7 @@ import api from '../api/client';
 
 const STATUS = {
   READY: { label: 'Report ready', cls: 'po-ready' },
+  AT_LAB: { label: 'Ready - collect at the lab', cls: 'po-ready' },
   IN_PROGRESS: { label: 'In progress', cls: 'po-progress' },
   PENDING: { label: 'Sample pending', cls: 'po-pending' },
 };

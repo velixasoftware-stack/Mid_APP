@@ -257,6 +257,20 @@ async function start() {
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentAt" TIMESTAMPTZ',
     'ALTER TABLE sample ADD COLUMN IF NOT EXISTS "sentBy" VARCHAR(255)',
     'CREATE INDEX IF NOT EXISTS sample_batch_id ON sample ("sampleBatchId")',
+    // Outside lab reports, test-wise - see Client.allowOutsourceReports / BillItem.outsourceLabId / OutsourceReport.
+    'ALTER TABLE client ADD COLUMN IF NOT EXISTS "allowOutsourceReports" BOOLEAN NOT NULL DEFAULT false',
+    'ALTER TABLE bill_item ADD COLUMN IF NOT EXISTS "outsourceLabId" INTEGER REFERENCES outsource_lab(id) ON DELETE SET NULL',
+    'ALTER TABLE bill_item ADD COLUMN IF NOT EXISTS "outsourceReportId" INTEGER REFERENCES outsource_report(id) ON DELETE SET NULL',
+    'ALTER TABLE bill_item ADD COLUMN IF NOT EXISTS "outsourceSentAt" TIMESTAMPTZ',
+    'ALTER TABLE bill_item ADD COLUMN IF NOT EXISTS "outsourceSentBy" VARCHAR(255)',
+    // QR code on patient reports - see Client.reportQrEnabled. Added once: labs
+    // that already printed it keep it on; a new lab starts with it off.
+    `DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'client' AND column_name = 'reportQrEnabled') THEN
+        ALTER TABLE client ADD COLUMN "reportQrEnabled" BOOLEAN NOT NULL DEFAULT false;
+        UPDATE client SET "reportQrEnabled" = true;
+      END IF;
+    END $$`,
   ].join(';\n'));
   if (!analyzerCol.n) {
     await sequelize.query('UPDATE client SET "analyzerEnabled" = true WHERE id IN (SELECT "clientId" FROM lab_integration_config WHERE "interfaceEnabled")');

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import api from '../../api/client';
+import { SuggestionSelect } from '../../components/ResultSuggestions';
 import WorklistFilters, { EMPTY_FILTERS, passesFilters } from './WorklistFilters';
 import ReviewResults from './ReviewResults';
 import LabReport from './LabReport';
@@ -354,18 +355,34 @@ export default function ResultDesk({ stage }) {
                           const v = values[s.id]?.[p.id] ?? '';
                           const flag = flagOf(v, p);
                           const prev = previous[p.id];
+                          const wide = p.suggestions?.length > 0 && !p.isInterpretation && !p.unit;
                           const d = p.isInterpretation ? null : deltaOf(v, prev?.value);
                           return (
                             <tr key={p.id} className={flag ? 'abn' : ''}>
                               <td>{i + 1}</td>
                               <td><b>{p.parameterName}</b></td>
-                              <td>
+                              {/* A pick-list takes the empty Unit column too, so its text isn't cut. */}
+                              <td colSpan={wide ? 2 : 1}>
                                 {/* Editable at every step until the final approval. */}
                                 {p.isInterpretation
-                                  ? <textarea rows={2} value={v} onChange={(e) => setValue(s.id, p.id, e.target.value)} />
+                                  ? (
+                                    <>
+                                      {/* Adds the picked text to the box, where it can still be edited. */}
+                                      {p.suggestions?.length > 0 && (
+                                        <select className="rd-suggest" value="" aria-label={`Add a suggestion to ${p.parameterName}`}
+                                          onChange={(e) => setValue(s.id, p.id, v.trimEnd() ? `${v.trimEnd()}\n${e.target.value}` : e.target.value)}>
+                                          <option value="">Add a suggestion…</option>
+                                          {p.suggestions.map((x) => <option key={x} value={x}>{x}</option>)}
+                                        </select>
+                                      )}
+                                      <textarea rows={2} value={v} onChange={(e) => setValue(s.id, p.id, e.target.value)} />
+                                    </>
+                                  )
+                                  : p.suggestions?.length > 0
+                                    ? <span className="rt-input"><SuggestionSelect className={flag ? 'abnormal' : ''} value={String(v)} suggestions={p.suggestions} onChange={(x) => setValue(s.id, p.id, x)} label={`${p.parameterName} result`} /></span>
                                   : <input value={v} inputMode="decimal" className={flag ? 'rd-abn' : ''} onChange={(e) => setValue(s.id, p.id, e.target.value)} />}
                               </td>
-                              <td>{p.unit || ''}</td>
+                              {!wide && <td>{p.unit || ''}</td>}
                               <td>{p.isInterpretation ? '' : rangeText(p)}</td>
                               <td className="cell-sub">{p.method || '—'}</td>
                               <td>{flag && <span className={`rd-flag ${flag}`}>{flag}</span>}</td>

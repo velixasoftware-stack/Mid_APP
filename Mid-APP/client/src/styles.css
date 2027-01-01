@@ -642,6 +642,28 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: #2dd4bf
 }
 .modal-close-btn:hover { background: #e2e8f0; }
 .modal-card h2 { margin-top: 0; }
+/* Orders > Send Out: test tick lists */
+.modal-card.send-out-dialog { width: 600px; text-align: left; }
+.send-out-dialog h4 { margin: 18px 0 6px; }
+.send-out-intro { font-size: 13px; color: #64748b; }
+.send-out-tests { border: 1px solid #e2e8f0; border-radius: 8px; max-height: 210px; overflow-y: auto; margin: 6px 0 8px; }
+.send-out-test { display: flex; align-items: center; gap: 8px; padding: 6px 10px; margin: 0; font-size: 13px; font-weight: 400; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+.send-out-test:last-child { border-bottom: 0; }
+.send-out-test.all { position: sticky; top: 0; background: #f8fafc; font-weight: 600; }
+.send-out-test.disabled { cursor: not-allowed; color: #94a3b8; }
+.send-out-test input { width: 15px; height: 15px; flex-shrink: 0; }
+.send-out-test .name { flex: 1; min-width: 0; }
+.send-out-test .note { font-size: 11.5px; color: #64748b; text-align: right; }
+.send-out-status { cursor: default; }
+.send-out-status .name .cell-sub { display: block; }
+.send-out-status .badge { white-space: nowrap; }
+.send-out-status button { padding: 3px 9px; font-size: 12px; margin: 0; }
+.send-out-status button.delete { background: #dc2626; color: #fff; }
+.test-card .cell-sub { white-space: normal; }
+.test-card .cell-sub .badge { display: inline-block; }
+.send-out-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.send-out-row select, .send-out-row input { flex: 1; min-width: 180px; }
+.send-out-report { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid #e2e8f0; border-radius: 8px; }
 .qr-box {
   width: 180px; height: 180px; margin: 16px auto; background: #f1f5f9; display: flex; align-items: center; justify-content: center;
   border: 1px dashed #94a3b8; border-radius: 8px; font-size: 12px; color: #64748b;
@@ -3064,3 +3086,43 @@ label.rd-test.active { background: #f0fdfa; border-color: #99f6e4; }
   .public-report-fit .report-sheet { padding: 32px; }
   .public-report-fit .report-sheet table { display: table; white-space: normal; overflow: visible; }
 }
+
+/* Result suggestions - Test Parameters and result entry */
+.suggestion-box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin: 0 0 14px; }
+.suggestion-box h4 { margin: 0 0 4px; }
+.suggestion-box h4 small { color: #64748b; font-weight: 400; }
+.suggestion-tick { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.suggestion-tick input { width: 16px; height: 16px; flex-shrink: 0; }
+.suggestion-list { margin: 0 0 10px 24px; }
+.suggestion-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; max-width: 420px; }
+.suggestion-row > span { width: 20px; font-size: 12px; color: #64748b; text-align: right; }
+.suggestion-row input { flex: 1; min-width: 0; margin: 0; }
+.suggestion-presets { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.suggestion-presets button { padding: 3px 9px; font-size: 12px; margin: 0; }
+.suggestion-presets small { color: #64748b; margin-left: 6px; }
+.suggestion-saved { color: #166534; font-size: 13px; margin: 6px 0 0; }
+.rt-input select { width: 150px; max-width: 100%; height: 30px; padding: 2px 6px; margin: 0; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; font-weight: 600; background: #fff; }
+.rt-input select.abnormal { border-color: #ef4444; color: #dc2626; background: #fff5f5; }
+.rt-list-btn { padding: 2px 8px; margin: 0; font-size: 12px; background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+.review-interpretation-card select { width: 100%; max-width: 420px; margin: 0 0 6px; }
+@media (max-width: 700px) { .rt-input select { height: 34px; font-size: 16px; } }
+.rt-input input.rt-typed { width: 130px; }
+.release-result { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0; text-align: left; }
+
+/* Sub headings inside a test - Test Parameters and the report */
+.report-param-table tr.report-sub-heading td { width: auto; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; padding-top: 6px; }
+.sub-heading-row td { font-weight: 700; text-decoration: underline; background: #f8fafc; }
+.sub-heading-box { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin: 14px 0; }
+.sub-heading-box h4 { margin: 0 0 4px; }
+.sub-heading-box > p { font-size: 12px; color: #64748b; margin: 0 0 8px; }
+.sub-heading-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sub-heading-form input { margin: 0; flex: 1; min-width: 160px; max-width: 340px; }
+.sub-heading-form input[type=number] { flex: 0 0 76px; min-width: 76px; }
+.sub-heading-form button { margin: 0; }
+.sub-heading-form small { flex-basis: 100%; }
+.sub-heading-form small.warn { color: #b45309; }
+
+/* Result desk: suggestion lists in the result column */
+.rd-table .rt-input { display: flex; align-items: center; gap: 2px; }
+.rd-table .rt-input select { width: 100%; max-width: 180px; height: 28px; padding: 2px 4px; font-size: 12.5px; }
+.rd-suggest { width: 100%; height: 26px; margin: 0 0 4px; padding: 2px 6px; font-size: 12px; }

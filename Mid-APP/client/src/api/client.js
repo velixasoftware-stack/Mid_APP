@@ -33,9 +33,57 @@ export function setAuthInvalidatedHandler(fn) {
   onAuthInvalidated = fn;
 }
 
+// When the server is briefly unavailable - asleep after a quiet spell,
+// restarting after an update, or Render's Cloudflare protection answering 429
+// with a "Just a moment" page the browser can't read - a request is retried
+// for up to 90s (waking up takes about a minute), alternating to the second
+// route to the same server (/api) when the API is hosted at another address.
+// Only failures that never reached the app are retried: those gateway answers
+// (any request), and no answer at all for reads and logins - never a save
+// that may already have gone through.
+const DIRECT_BASE = api.defaults.baseURL;
+const PROXY_BASE = '/api';
+const RETRY_FOR_MS = 90000;
+const retryDelay = (attempt) => [1500, 3000][attempt] || 5000;
+// Repeating a login is harmless; a signup could create the client twice.
+const LOGIN_PATHS = ['/auth/login', '/auth/chief-admin/login', '/auth/payor/login'];
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const isAppAnswer = (err) => !!(err.response?.data && typeof err.response.data === 'object' && err.response.data.message);
+function isRetryable(err) {
+  const cfg = err.config;
+  if (!cfg || axios.isCancel(err)) return false;
+  if (navigator.onLine === false) return false; // no internet: say so at once
+  if (!err.response) {
+    const method = (cfg.method || 'get').toLowerCase();
+    return method === 'get' || method === 'head' || LOGIN_PATHS.some((p) => cfg.url?.includes(p));
+  }
+  return [429, 502, 503, 504].includes(err.response.status) && !isAppAnswer(err);
+}
+
+/** A message for the screen: the server's own, else why it couldn't be reached. */
+export function apiErrorMessage(err, fallback = 'Something went wrong') {
+  if (isAppAnswer(err)) return err.response.data.message;
+  if (!err.response) return 'Cannot reach the server right now. Please check your internet connection and try again in a minute.';
+  if ([429, 502, 503, 504].includes(err.response.status)) return 'The server is busy or restarting. Please try again in a minute.';
+  return fallback;
+}
+
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
+  async (err) => {
+    if (isRetryable(err)) {
+      const cfg = err.config;
+      const attempt = cfg.__retry || 0;
+      cfg.__retryUntil = cfg.__retryUntil || Date.now() + RETRY_FOR_MS;
+      if (Date.now() + retryDelay(attempt) < cfg.__retryUntil) {
+        cfg.__retry = attempt + 1;
+        window.dispatchEvent(new CustomEvent('api-retry'));
+        await sleep(retryDelay(attempt));
+        // Every other try goes the other way round to the server.
+        if (DIRECT_BASE !== PROXY_BASE) cfg.baseURL = cfg.baseURL === PROXY_BASE ? DIRECT_BASE : PROXY_BASE;
+        return api(cfg);
+      }
+    }
     const status = err.response?.status;
     const isPublicAuthCall = PUBLIC_PATHS.some((p) => err.config?.url?.includes(p));
     const hadToken = !!localStorage.getItem('token');

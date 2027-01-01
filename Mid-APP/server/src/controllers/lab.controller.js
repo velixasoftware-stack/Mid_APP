@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { Op } = require('sequelize');
 const {
   sequelize, Sample, SampleBatch, BillItem, TestMaster, ParameterMaster, Result, Report, Bill, Patient, Client,
-  ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen, ClientLocation, RadiologyOrder,
+  ReferralDoctor, Payor, ClientUser, ClientParameterTrend, ClientTestSpecimen, ClientTestSubHeading, ClientLocation, RadiologyOrder,
 } = require('../models');
 const { asHtml } = require('../utils/radiology');
 const { sampleLocationWhere, barcodeReceiveRequired, workLocationId, processedAt } = require('../utils/location');
@@ -47,12 +47,15 @@ async function workflowBlock(req, sample, step) {
   if (!(await canDoStep(req, step))) return `You do not have the ${stepName(step)} screen`;
   return null;
 }
-const { sortParameters, sortResultsByParameter } = require('../utils/parameterOrder');
+const { sortParameters, sortResultsByParameter, headingsByParameter } = require('../utils/parameterOrder');
 const { getCurrentActor } = require('../utils/auditContext');
 const { refreshBatches } = require('./sampleSend.controller');
 const { fastingPostLunchConflict } = require('../utils/testType');
 const { applyClientRanges } = require('../utils/clientRanges');
 const { hiddenKey, hiddenParameterKeys } = require('../utils/hiddenParameters');
+
+const { outsourceInfo } = require('./outsource.controller');
+const { isSentOut, IN_HOUSE, SENT_OUT_MESSAGE } = require('../utils/sentOut');
 
 // A client doing result entry sees every universal parameter plus whatever
 // parameters it added for itself for that test - never another client's own.
@@ -196,7 +199,9 @@ async function listSamples(req, res) {
       s.processingLocationName = name.get(s.processingLocationId || s.locationId) || null;
     }
   }
-  return res.json(withRanges);
+  // A test sent to another lab needs no collection or result entry here: it
+  // appears only once its report is uploaded (as released).
+  return res.json(withRanges.filter((s) => !isSentOut(s.BillItem) || ['RELEASED', 'CANCELLED'].includes(s.status)));
 }
 
 // GET /api/lab/samples/:id
@@ -379,6 +384,7 @@ async function enterResults(req, res) {
     include: [Report, { model: BillItem, include: [{ model: Bill, include: [Patient] }] }],
   });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
+  if (isSentOut(sample.BillItem)) return res.status(400).json({ message: SENT_OUT_MESSAGE });
   if (sample.isCulture) return res.status(400).json({ message: 'This is a culture test - its result is entered in Microbiology' });
   if (sample.isHisto) return res.status(400).json({ message: 'This is a histopathology test - it is reported in Histopathology' });
   if (isWorkflow(sample) && ['QUALITY_REVIEW', 'DOCTOR_APPROVAL'].includes(sample.currentStep)) {
@@ -546,7 +552,7 @@ async function revokeReport(req, res) {
   const { reason } = req.body;
   if (!reason?.trim()) return res.status(400).json({ message: 'A reason is required to revoke a released report' });
 
-  const sample = await Sample.findOne({ where: { id: req.params.id, clientId }, include: [Report] });
+  const sample = await Sample.findOne({ where: { id: req.params.id, clientId }, include: [Report, BillItem] });
   if (!sample) return res.status(404).json({ message: 'Sample not found' });
   const blocked = revokeBlockReason(sample);
   if (blocked) return res.status(400).json({ message: blocked });
@@ -575,6 +581,7 @@ const REVOKE_WINDOW_DAYS = 5;
 
 function revokeBlockReason(sample, testName = 'This test') {
   if (sample.status !== 'RELEASED') return `${testName}: only a released report can be revoked`;
+  if (isSentOut(sample.BillItem)) return `${testName}: reported by an outside lab - delete its report from Orders > Send Out`;
   const releasedAt = sample.Report?.releasedAt;
   if (releasedAt && Date.now() - new Date(releasedAt).getTime() > REVOKE_WINDOW_DAYS * 24 * 60 * 60 * 1000) {
     return `${testName}: can only be revoked within ${REVOKE_WINDOW_DAYS} days of release`;
@@ -633,11 +640,14 @@ async function getBillReport(req, res) {
   const { clientId } = req.user;
   const bill = await Bill.findOne({ where: { id: req.params.billId, clientId }, include: [Patient, Client, ReferralDoctor, Payor] });
   if (!bill) return res.status(404).json({ message: 'Bill not found' });
-  const report = await buildBillReport(bill);
+  // Tests sent to outside labs print as those labs' uploaded reports - on
+  // their own when nothing was tested here, else beside the in-house report.
+  const [report, outsource] = await Promise.all([buildBillReport(bill), outsourceInfo(bill)]);
+  if (!report && outsource?.reports.length) return res.json({ outsource });
   if (!report) return res.status(404).json({ message: 'No released reports for this bill yet' });
   // The QR code printed on the report links to /r/<reportToken>.
   if (!bill.reportToken) await bill.update({ reportToken: crypto.randomBytes(16).toString('hex') });
-  return res.json({ ...report, reportToken: bill.reportToken });
+  return res.json({ ...report, reportToken: bill.reportToken, outsourced: outsource });
 }
 
 // GET /api/public/reports/:token - no login: what the QR code on a printed
@@ -672,6 +682,8 @@ async function getPublicOrder(req, res) {
     .sort((a, b) => a.id - b.id)
     .map((i) => {
       const released = i.Sample?.Report?.status === 'RELEASED';
+      // An outside lab's report is printed at the front desk - it isn't on the online report.
+      if (isSentOut(i)) return { name: i.TestMaster?.testName || 'Test', status: i.outsourceReportId ? 'AT_LAB' : 'IN_PROGRESS' };
       const collected = i.Sample && !['PENDING_COLLECTION'].includes(i.Sample.status);
       return { name: i.TestMaster?.testName || 'Test', status: released ? 'READY' : (collected ? 'IN_PROGRESS' : 'PENDING') };
     });
@@ -710,10 +722,12 @@ async function getPublicReportPdf(req, res) {
  */
 async function buildBillReport(bill, { provisionalIds = null } = {}) {
   const { clientId } = bill;
+  // A sent-out test's report is the uploaded file (outsource.controller.js),
+  // not built from results - so it isn't on this report, QR page or WhatsApp/email copy.
   const samples = await Sample.findAll({
     where: { clientId },
     include: [
-      { model: BillItem, where: { billId: bill.id }, include: [TestMaster] },
+      { model: BillItem, where: { billId: bill.id, ...IN_HOUSE }, include: [TestMaster] },
       { model: Report, include: [{ model: ClientUser, as: 'ReleasedByUser', attributes: ['name', 'username', 'designation', 'qualification', 'signaturePath', 'signatureName'] }] },
       { model: Result, include: [ParameterMaster] },
     ],
@@ -730,6 +744,10 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
     where: { clientId: bill.clientId, testId: [...new Set(releasedSamples.map((s) => s.BillItem.TestMaster.id))] },
     attributes: ['testId', 'sampleType'],
   })).map((r) => [r.testId, r.sampleType]));
+  // This client's own sub headings inside those tests (e.g. "Differential Count" in a CBC).
+  const subHeadings = await ClientTestSubHeading.findAll({
+    where: { clientId, testId: [...new Set(releasedSamples.map((s) => s.BillItem.TestMaster.id))] }, raw: true,
+  });
 
   const age = bill.Patient?.age;
   const gender = bill.Patient?.gender;
@@ -762,7 +780,13 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
     if (!s.isRadiology || !o) return null;
     return { modality: o.modality, findings: asHtml(o.report?.findings), impression: asHtml(o.report?.impression) };
   };
-  const testJson = (s) => ({
+  // Above which printed row each of the test's sub headings goes (free-text blocks print below the table).
+  const headingsFor = (s) => headingsByParameter(
+    sortResultsByParameter(s.Results.filter((r) => hasValue(r) && !r.ParameterMaster.isInterpretation)).map((r) => r.ParameterMaster),
+    subHeadings.filter((h) => h.testId === s.BillItem.TestMaster.id),
+  );
+
+  const testJson = (s, headings = headingsFor(s)) => ({
     radiology: radiologyJson(s),
     culture: cultureReportJson(s),
     histo: histoReportJson(s),
@@ -791,6 +815,7 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
       return {
         parameterCode: r.ParameterMaster.parameterCode,
         parameterName: r.ParameterMaster.parameterName,
+        subHeadings: headings.get(r.ParameterMaster.id) || [], // printed just above this row
         value: r.value,
         unit: r.ParameterMaster.unit,
         method: r.ParameterMaster.method || null, // testing method (this clinic's own label if set), printed under the parameter name
@@ -808,7 +833,7 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
   // groupReportSamples for the order.
   const groups = groupReportSamples(releasedSamples).map((g) => ({
     name: g.name,
-    tests: g.samples.map(testJson),
+    tests: g.samples.map((s) => testJson(s)),
     doctor: signatureFor(g.samples),
     coDoctor: coDoctorFor(g.samples, signatureFor(g.samples)),
     compactSign: g.samples.every((s) => s.isHisto),
@@ -817,6 +842,8 @@ async function buildBillReport(bill, { provisionalIds = null } = {}) {
   return {
     groups,
     doctor,
+    // Print the QR code on the report only when Chief Admin enabled it for this client.
+    showQr: !!bill.Client?.reportQrEnabled,
     bill: {
       id: bill.id, billNo: bill.billNo, createdAt: bill.createdAt, walkInDate: bill.walkInDate,
       referredDoctor: bill.ReferralDoctor?.name || null,
@@ -968,7 +995,7 @@ async function shareReport(req, res) {
   const samples = await Sample.findAll({
     where: { clientId, status: 'RELEASED' },
     include: [
-      { model: BillItem, where: { billId: bill.id }, include: [TestMaster] },
+      { model: BillItem, where: { billId: bill.id, ...IN_HOUSE }, include: [TestMaster] },
       Report,
       { model: Result, include: [ParameterMaster] },
     ],
@@ -1251,7 +1278,7 @@ async function getBillTrendReport(req, res) {
   const samples = await Sample.findAll({
     where: { clientId, status: 'RELEASED' },
     include: [
-      { model: BillItem, where: { billId: bill.id }, include: [TestMaster] },
+      { model: BillItem, where: { billId: bill.id, ...IN_HOUSE }, include: [TestMaster] },
       Report,
       { model: Result, include: [ParameterMaster] },
     ],

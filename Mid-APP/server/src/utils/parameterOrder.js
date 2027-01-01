@@ -21,4 +21,22 @@ function sortResultsByParameter(results) {
   });
 }
 
-module.exports = { sortParameters, sortResultsByParameter };
+/**
+ * Where a test's sub headings print: Map parameter id -> [heading names] to put
+ * just above it - the first parameter numbered at or after the heading. params:
+ * the printed ones, in order. A heading with none before the next heading
+ * (its parameters weren't entered) is left out.
+ */
+function headingsByParameter(params, headings) {
+  const sorted = [...headings].sort((a, b) => a.sequence - b.sequence || a.id - b.id);
+  const out = new Map();
+  sorted.forEach((h, i) => {
+    const next = sorted.slice(i + 1).find((x) => x.sequence > h.sequence);
+    const first = params.find((p) => seqOf(p) >= h.sequence);
+    if (!first || (next && seqOf(first) >= next.sequence)) return;
+    out.set(first.id, [...(out.get(first.id) || []), h.name]);
+  });
+  return out;
+}
+
+module.exports = { sortParameters, sortResultsByParameter, headingsByParameter };

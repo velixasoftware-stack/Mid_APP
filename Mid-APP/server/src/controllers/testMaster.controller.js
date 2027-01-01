@@ -2,7 +2,7 @@ const { Op } = require('sequelize');
 const XLSX = require('xlsx');
 const {
   sequelize, TestGroup, TestMaster, ParameterMaster, ParameterNormalRange, BillItem, Result,
-  ClientTestPrice, ClientTestShortName, ClientTestSpecimen, PayorTestPrice, ClientParameterTrend, ClientHiddenParameter, ClientParameterLabel,
+  ClientTestPrice, ClientTestShortName, ClientTestSpecimen, ClientTestSubHeading, PayorTestPrice, ClientParameterTrend, ClientParameterSuggestion, ClientHiddenParameter, ClientParameterLabel,
   AccreditationLogo, ClientTestAccreditation,
 } = require('../models');
 const { istToday, logoValidOn } = require('../utils/accreditation');
@@ -124,6 +124,56 @@ async function setParameterTrend(req, res) {
     await ClientParameterTrend.destroy({ where: { clientId, parameterId: parameter.id } });
   }
   return res.json({ parameterId: parameter.id, showTrend: req.body.showTrend });
+}
+
+const MAX_SUGGESTIONS = 50;
+const MAX_SUGGESTION_LENGTH = 500;
+
+/** Typed suggestion list -> { list } (trimmed, no blanks or repeats) or { error }. */
+function cleanSuggestions(raw) {
+  if (!Array.isArray(raw)) return { error: 'Suggestions must be a list of values' };
+  const seen = new Set();
+  const list = [];
+  for (const v of raw) {
+    const text = (v ?? '').toString().trim();
+    if (!text || seen.has(text.toLowerCase())) continue;
+    if (text.length > MAX_SUGGESTION_LENGTH) return { error: `A suggestion can be up to ${MAX_SUGGESTION_LENGTH} characters` };
+    seen.add(text.toLowerCase());
+    list.push(text);
+  }
+  if (list.length > MAX_SUGGESTIONS) return { error: `Up to ${MAX_SUGGESTIONS} suggestions per parameter` };
+  return { list };
+}
+
+/** Saves a client's suggestion list for a parameter; an empty list removes it. */
+async function saveSuggestions(clientId, parameterId, suggestions) {
+  const where = { clientId, parameterId };
+  if (!suggestions.length) return ClientParameterSuggestion.destroy({ where });
+  const [row, created] = await ClientParameterSuggestion.findOrCreate({ where, defaults: { suggestions } });
+  return created ? row : row.update({ suggestions });
+}
+
+// PUT /api/test-config/parameters/:parameterId/suggestions  { enabled, suggestions: ["Negative", "Positive"] }
+// The results this client picks from for a parameter at result entry, on
+// every test it's on. enabled false = back to typing the result.
+async function setParameterSuggestions(req, res) {
+  const clientId = requesterClientId(req);
+  if (!clientId) return res.status(400).json({ message: 'Result suggestions are per client' });
+  if (typeof req.body.enabled !== 'boolean') return res.status(400).json({ message: 'enabled (true/false) is required' });
+  const parameter = await ParameterMaster.findOne({
+    where: { id: req.params.parameterId, [Op.or]: [{ clientId: null }, { clientId }] },
+  });
+  if (!parameter) return res.status(404).json({ message: 'Parameter not found' });
+
+  let suggestions = [];
+  if (req.body.enabled) {
+    const { list, error } = cleanSuggestions(req.body.suggestions);
+    if (error) return res.status(400).json({ message: error });
+    if (!list.length) return res.status(400).json({ message: 'Enter at least one suggestion, or untick the box' });
+    suggestions = list;
+  }
+  await saveSuggestions(clientId, parameter.id, suggestions);
+  return res.json({ message: suggestions.length ? 'Suggestions saved' : 'Suggestions removed - the result is typed in', suggestions });
 }
 
 // GET /api/admin/masters/groups  (Chief Admin)
@@ -288,6 +338,10 @@ async function listTests(req, res) {
   const specimenByTestId = clientId
     ? new Map((await ClientTestSpecimen.findAll({ where: { clientId }, attributes: ['testId', 'sampleType'] })).map((r) => [r.testId, r.sampleType]))
     : null;
+  // This client's own sub headings per test, in report order.
+  const subHeadings = clientId
+    ? await ClientTestSubHeading.findAll({ where: { clientId }, attributes: ['id', 'testId', 'name', 'sequence'], order: [['sequence', 'ASC'], ['id', 'ASC']], raw: true })
+    : null;
   // Universal parameters this client removed from a test for itself only.
   const hidden = await hiddenParameterKeys(clientId);
   // A lab's accredited tests (NABL etc.) and the logo each carries.
@@ -317,6 +371,7 @@ async function listTests(req, res) {
     }
     if (specimenByTestId) json.clientSampleType = specimenByTestId.get(t.id) || null;
     if (accreditedLogoByTestId) json.accreditationLogoId = accreditedLogoByTestId.get(t.id) || null;
+    if (subHeadings) json.subHeadings = subHeadings.filter((h) => h.testId === t.id);
     delete json.AssignedParameters;
     return json;
   });
@@ -516,6 +571,9 @@ async function addParameter(req, res) {
   }
 
   const clientId = requesterClientId(req);
+  // A client's own list of results to pick from (see setParameterSuggestions).
+  const suggested = req.body.suggestions === undefined || !clientId ? null : cleanSuggestions(req.body.suggestions);
+  if (suggested?.error) return res.status(400).json({ message: suggested.error });
   // A parameter name is meant to be unique per test (per client scope) - a rapid double-click/double-submit
   // of "Add Parameter" would otherwise create two identical rows. Return the existing one instead of erroring
   // so a resubmit is a harmless no-op rather than a duplicate or a scary failure.
@@ -535,6 +593,7 @@ async function addParameter(req, res) {
       normalRangeTextFemale: normalRangeTextFemale ?? existing.normalRangeTextFemale,
       sequence: seqGiven ? Number(req.body.sequence) : (Number(maxSeq) || 0) + 1,
     });
+    if (suggested?.list.length) await saveSuggestions(clientId, existing.id, suggested.list);
     return res.status(200).json(existing);
   }
   if (existing) return res.status(200).json(existing);
@@ -562,6 +621,8 @@ async function addParameter(req, res) {
       rangeText: r.rangeText?.toString().trim() || null,
     });
   }
+
+  if (suggested?.list.length) await saveSuggestions(clientId, parameter.id, suggested.list);
 
   const full = await ParameterMaster.findByPk(parameter.id, { include: [ParameterNormalRange] });
   return res.status(201).json(full);
@@ -1450,5 +1511,5 @@ module.exports = {
   listLabAccreditationLogos, setTestAccreditation,
   listCentralTests, copyFromCentral, copyCentralTests,
   createTest, listTests, updateTest, setClientSpecimen, testUsage, deleteTest, bulkTestAction, addParameter, assignParameter, addNormalRange, deleteNormalRange, updateNormalRange, reorderParameters, setParameterSequence, removeParameter, restoreHiddenParameter, updateParameterDetails,
-  downloadTemplate, previewUpload, commitUpload, listTestGroups, createTestGroup, setParameterTrend, setNormalRangeText, resetParameterRanges,
+  downloadTemplate, previewUpload, commitUpload, listTestGroups, createTestGroup, setParameterTrend, setParameterSuggestions, setNormalRangeText, resetParameterRanges,
 };

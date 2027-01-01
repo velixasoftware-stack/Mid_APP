@@ -167,6 +167,14 @@ const Client = sequelize.define('Client', {
   histoEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   // Analyser Interface module (Chief Admin): machine results into LIMS + the lab's Analyser Setup screen.
   analyzerEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // Chief-Admin-controlled: this client sends some tests to other labs
+  // (OutsourceLab) and uploads the report they send back, printed on that
+  // lab's letterhead - no collection/result entry for those tests.
+  allowOutsourceReports: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  // QR code on this client's printed patient reports (Chief Admin switches it
+  // on per client). Off hides only the QR; WhatsApp/email report links and the
+  // bill receipt's own QR still work.
+  reportQrEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   // 3-letter start of this client's sample barcodes (ABC0000001 ...), assigned
   // once - unique across clients (see utils/barcode.js).
   barcodePrefix: { type: DataTypes.STRING(3), unique: true },
@@ -523,6 +531,19 @@ const ClientTestSpecimen = sequelize.define('ClientTestSpecimen', {
   indexes: [{ unique: true, fields: ['clientId', 'testId'] }],
 });
 
+// A client's own sub headings inside a test on its reports (e.g. "Differential
+// Count" in a CBC). sequence is on the same scale as ParameterMaster.sequence:
+// the heading prints just above the first parameter with that number or higher.
+const ClientTestSubHeading = sequelize.define('ClientTestSubHeading', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  name: { type: DataTypes.STRING(150), allowNull: false },
+  sequence: { type: DataTypes.INTEGER, allowNull: false },
+  ...AUDIT_FIELDS,
+}, {
+  tableName: 'client_test_sub_heading',
+  indexes: [{ fields: ['clientId', 'testId'] }],
+});
+
 // One row per parameter a client wants trended on its patient reports (the AI
 // Trend Report section). Keyed by parameter, not test - a parameter assigned to
 // several tests (e.g. Glucose) is trended wherever it appears. No row = no trend.
@@ -531,6 +552,18 @@ const ClientParameterTrend = sequelize.define('ClientParameterTrend', {
   ...AUDIT_FIELDS,
 }, {
   tableName: 'client_parameter_trend',
+  indexes: [{ unique: true, fields: ['clientId', 'parameterId'] }],
+});
+
+// The results a client wants offered for a parameter (e.g. HIV: Negative,
+// Positive) - picked from a list at result entry instead of typed. Works for
+// universal and own parameters, for that client only. No row = typed in.
+const ClientParameterSuggestion = sequelize.define('ClientParameterSuggestion', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  suggestions: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }, // ["Negative", "Positive"], in display order
+  ...AUDIT_FIELDS,
+}, {
+  tableName: 'client_parameter_suggestion',
   indexes: [{ unique: true, fields: ['clientId', 'parameterId'] }],
 });
 
@@ -907,6 +940,39 @@ const Bill = sequelize.define('Bill', {
   ...AUDIT_FIELDS,
 }, { tableName: 'bill' });
 
+// A lab a client sends samples to (set up in Report Branding). Its own
+// letterhead is printed around the report that lab sends back; with none, the
+// client's own letterhead is used. Margins as Client.reportTopMarginMm.
+const OutsourceLab = sequelize.define('OutsourceLab', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  name: { type: DataTypes.STRING, allowNull: false },
+  letterheadPath: { type: DataTypes.STRING },
+  topMarginMm: { type: DataTypes.INTEGER },
+  bottomMarginMm: { type: DataTypes.INTEGER },
+  active: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
+  ...AUDIT_FIELDS,
+}, {
+  tableName: 'outsource_lab',
+  indexes: [{ unique: true, fields: ['clientId', 'name'] }],
+});
+
+// A report file an outside lab sent back for some of an order's tests
+// (BillItem.outsourceReportId). uploaded -> printed on that lab's letterhead.
+const OutsourceReport = sequelize.define('OutsourceReport', {
+  id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+  path: { type: DataTypes.STRING, allowNull: false },
+  uploadedAt: { type: DataTypes.DATE },
+  uploadedBy: { type: DataTypes.STRING },
+  printedAt: { type: DataTypes.DATE },
+  printedBy: { type: DataTypes.STRING },
+  // Deleted from Send Out (e.g. a wrong file): the file itself is gone and its
+  // tests await a report again; the row stays for the order's audit trail.
+  deletedAt: { type: DataTypes.DATE },
+  deletedBy: { type: DataTypes.STRING },
+  deletedTests: { type: DataTypes.TEXT }, // names of the tests it covered
+  ...AUDIT_FIELDS,
+}, { tableName: 'outsource_report', indexes: [{ fields: ['billId'] }] });
+
 const BillItem = sequelize.define('BillItem', {
   id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
   price: { type: DataTypes.DECIMAL(10, 2), allowNull: false },
@@ -917,6 +983,10 @@ const BillItem = sequelize.define('BillItem', {
   // A single test within a bill can be cancelled independently of the rest
   // of the bill ("test-wise" cancellation) - see Refund below for the money.
   status: { type: DataTypes.ENUM('ACTIVE', 'CANCELLED'), allowNull: false, defaultValue: 'ACTIVE' },
+  // Sent to an outside lab (outsourceLabId) instead of being tested here; its
+  // uploaded report is outsourceReportId. Both null = tested in-house.
+  outsourceSentAt: { type: DataTypes.DATE },
+  outsourceSentBy: { type: DataTypes.STRING },
   ...AUDIT_FIELDS,
 }, { tableName: 'bill_item' });
 
@@ -1255,6 +1325,18 @@ Bill.belongsTo(ClientLocation, { foreignKey: 'locationId' });
 ClientLocation.hasMany(Sample, { foreignKey: 'locationId' });
 Sample.belongsTo(ClientLocation, { foreignKey: 'locationId' });
 Sample.belongsTo(ClientLocation, { foreignKey: 'processingLocationId', as: 'ProcessingLocation', constraints: false });
+Client.hasMany(OutsourceLab, { foreignKey: 'clientId' });
+OutsourceLab.belongsTo(Client, { foreignKey: 'clientId' });
+OutsourceLab.hasMany(BillItem, { foreignKey: 'outsourceLabId' });
+BillItem.belongsTo(OutsourceLab, { foreignKey: 'outsourceLabId' });
+Client.hasMany(OutsourceReport, { foreignKey: 'clientId', onDelete: 'CASCADE' });
+OutsourceReport.belongsTo(Client, { foreignKey: 'clientId' });
+Bill.hasMany(OutsourceReport, { foreignKey: 'billId', onDelete: 'CASCADE' });
+OutsourceReport.belongsTo(Bill, { foreignKey: 'billId' });
+OutsourceLab.hasMany(OutsourceReport, { foreignKey: 'outsourceLabId' });
+OutsourceReport.belongsTo(OutsourceLab, { foreignKey: 'outsourceLabId' });
+OutsourceReport.hasMany(BillItem, { foreignKey: 'outsourceReportId' });
+BillItem.belongsTo(OutsourceReport, { foreignKey: 'outsourceReportId' });
 
 Client.hasMany(ClientTestPrice, { foreignKey: 'clientId', onDelete: 'CASCADE' });
 ClientTestPrice.belongsTo(Client, { foreignKey: 'clientId' });
@@ -1270,6 +1352,11 @@ Client.hasMany(ClientParameterTrend, { foreignKey: { name: 'clientId', allowNull
 ClientParameterTrend.belongsTo(Client, { foreignKey: 'clientId' });
 ParameterMaster.hasMany(ClientParameterTrend, { foreignKey: { name: 'parameterId', allowNull: false }, onDelete: 'CASCADE' });
 ClientParameterTrend.belongsTo(ParameterMaster, { foreignKey: 'parameterId' });
+
+Client.hasMany(ClientParameterSuggestion, { foreignKey: { name: 'clientId', allowNull: false }, onDelete: 'CASCADE' });
+ClientParameterSuggestion.belongsTo(Client, { foreignKey: 'clientId' });
+ParameterMaster.hasMany(ClientParameterSuggestion, { foreignKey: { name: 'parameterId', allowNull: false }, onDelete: 'CASCADE' });
+ClientParameterSuggestion.belongsTo(ParameterMaster, { foreignKey: 'parameterId' });
 
 Client.hasMany(ClientParameterLabel, { foreignKey: { name: 'clientId', allowNull: false }, onDelete: 'CASCADE' });
 ClientParameterLabel.belongsTo(Client, { foreignKey: 'clientId' });
@@ -1290,6 +1377,10 @@ TestMaster.hasMany(ClientTestShortName, { foreignKey: 'testId' });
 ClientTestShortName.belongsTo(TestMaster, { foreignKey: 'testId' });
 Client.hasMany(ClientTestSpecimen, { foreignKey: 'clientId', onDelete: 'CASCADE' });
 ClientTestSpecimen.belongsTo(Client, { foreignKey: 'clientId' });
+Client.hasMany(ClientTestSubHeading, { foreignKey: { name: 'clientId', allowNull: false }, onDelete: 'CASCADE' });
+ClientTestSubHeading.belongsTo(Client, { foreignKey: 'clientId' });
+TestMaster.hasMany(ClientTestSubHeading, { foreignKey: { name: 'testId', allowNull: false }, onDelete: 'CASCADE' });
+ClientTestSubHeading.belongsTo(TestMaster, { foreignKey: 'testId' });
 TestMaster.hasMany(ClientTestSpecimen, { foreignKey: 'testId', onDelete: 'CASCADE' });
 ClientTestSpecimen.belongsTo(TestMaster, { foreignKey: 'testId' });
 
@@ -1491,6 +1582,8 @@ module.exports = {
   ClientTestAccreditation,
   ClientWorkflow,
   ClientLocationTestPrice,
+  OutsourceLab,
+  OutsourceReport,
   TestGroup,
   StoredFile,
   PatientTitle,
@@ -1500,7 +1593,9 @@ module.exports = {
   ClientParameterOverride,
   ClientTestShortName,
   ClientTestSpecimen,
+  ClientTestSubHeading,
   ClientParameterTrend,
+  ClientParameterSuggestion,
   ClientHiddenParameter,
   ClientParameterLabel,
   ClientTestPrice,

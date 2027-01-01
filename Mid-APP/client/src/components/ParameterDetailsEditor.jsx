@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../api/client';
+import { SuggestionSettings } from './ResultSuggestions';
 
 /**
  * Name / unit / method of one parameter, editable after it was created.
@@ -50,6 +51,7 @@ export default function ParameterDetailsEditor({ apiBase, param, isClient, onSav
   }
 
   return (
+    <>
     <form onSubmit={handleSave} style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, margin: '8px 0 14px' }}>
       <h4 style={{ margin: '0 0 4px' }}>Parameter Details</h4>
       <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 8px' }}>
@@ -84,5 +86,7 @@ export default function ParameterDetailsEditor({ apiBase, param, isClient, onSav
       {message && <p style={{ color: '#115e59', fontSize: 13, margin: '6px 0 0' }}>{message}</p>}
       {error && <p className="error-text" style={{ margin: '6px 0 0' }}>{error}</p>}
     </form>
+    {isClient && <SuggestionSettings param={param} onSaved={onSaved} />}
+    </>
   );
 }

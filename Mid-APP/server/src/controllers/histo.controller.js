@@ -3,6 +3,7 @@ const {
   sequelize, Sample, BillItem, Bill, Patient, TestMaster, Report, ReferralDoctor, ClientLocation, ClientTestSpecimen,
   HistoDepartment, ClientUser,
 } = require('../models');
+const { isSentOut } = require('../utils/sentOut');
 const {
   STAGES, STAGE_LABEL, BENCH, DEFAULT_SYNOPTIC, histoStage, stageIndex, nextOf, clip, historyEntry, cleanBlocks,
 } = require('../utils/histo');
@@ -30,7 +31,7 @@ function can(req) {
 const sampleInclude = [
   {
     model: BillItem,
-    attributes: ['id', 'status', 'testId'],
+    attributes: ['id', 'status', 'testId', 'outsourceLabId', 'outsourceReportId'],
     include: [
       { model: TestMaster, attributes: ['id', 'testCode', 'testName', 'category', 'sampleType'] },
       {
@@ -45,7 +46,8 @@ const sampleInclude = [
   },
   { model: Report, attributes: ['id', 'status', 'releasedAt', 'revokedAt', 'revokedReason'] },
 ];
-const live = (s) => s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED';
+// Not cancelled, and not sent to an outside lab.
+const live = (s) => s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED' && !isSentOut(s.BillItem);
 
 function stageFor(s, needReceive) {
   const lab = stageOf(s, needReceive);

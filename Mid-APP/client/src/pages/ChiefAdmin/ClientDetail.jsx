@@ -102,6 +102,8 @@ export default function ClientDetail() {
       cultureEnabled: !!clientRes.data.cultureEnabled,
       histoEnabled: !!clientRes.data.histoEnabled,
       analyzerEnabled: !!clientRes.data.analyzerEnabled,
+      allowOutsourceReports: !!clientRes.data.allowOutsourceReports,
+      reportQrEnabled: !!clientRes.data.reportQrEnabled,
     });
     setUsers(clientRes.data.ClientUsers || []);
     setUserRoleEdits({});
@@ -516,6 +518,26 @@ export default function ClientDetail() {
             >
               <option value="no">Off — results typed in by hand only</option>
               <option value="yes">On — Analyser Setup screen, machine results come in automatically</option>
+            </select>
+          </label>
+          <label><span>Patient Report QR Code</span>
+            <select
+              value={form.reportQrEnabled ? 'yes' : 'no'}
+              onChange={(e) => setForm((f) => ({ ...f, reportQrEnabled: e.target.value === 'yes' }))}
+              title="Enabled: a QR code prints on this lab's patient reports - scanning it opens the report online"
+            >
+              <option value="no">Disabled — no QR on reports</option>
+              <option value="yes">Enabled — QR on reports</option>
+            </select>
+          </label>
+          <label><span>Outside Lab Reports</span>
+            <select
+              value={form.allowOutsourceReports ? 'yes' : 'no'}
+              onChange={(e) => setForm((f) => ({ ...f, allowOutsourceReports: e.target.value === 'yes' }))}
+              title="Enabled: tests can be sent to another lab from Orders, and that lab's report uploaded and printed"
+            >
+              <option value="no">Off — every test is done in this lab</option>
+              <option value="yes">On — Send Out in Orders, upload the outside lab&apos;s report</option>
             </select>
           </label>
           <button type="submit">Save Changes</button>

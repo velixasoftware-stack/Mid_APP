@@ -32,6 +32,14 @@ async function saveUpload(clientId, name, file) {
   return `/uploads/${relPath}?v=${version}`;
 }
 
+/** Removes a file saved by saveUpload (its /uploads/... URL) from the database and this disk. */
+async function deleteUpload(url, transaction) {
+  const relPath = decodeURIComponent(String(url || '').replace(/^.*\/uploads\//, '').replace(/\?.*$/, ''));
+  if (!relPath || relPath.includes('..')) return;
+  await StoredFile.destroy({ where: { path: relPath }, transaction });
+  try { fs.unlinkSync(path.join(UPLOAD_ROOT, relPath)); } catch { /* no disk copy */ }
+}
+
 /**
  * Runs before the disk is checked: if the link's version stamp (?v=, the
  * upload time) is newer than the disk copy, that copy is stale - e.g. a newer
@@ -89,4 +97,4 @@ async function backfillStoredFiles() {
   }
 }
 
-module.exports = { UPLOAD_ROOT, saveUpload, dropStaleDiskCopy, serveStoredFile, backfillStoredFiles };
+module.exports = { UPLOAD_ROOT, saveUpload, deleteUpload, dropStaleDiskCopy, serveStoredFile, backfillStoredFiles };

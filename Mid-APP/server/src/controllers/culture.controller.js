@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const {
   sequelize, Sample, BillItem, Bill, Patient, TestMaster, Report, ReferralDoctor, ClientLocation, ClientTestSpecimen, CultureMaster,
 } = require('../models');
+const { isSentOut } = require('../utils/sentOut');
 const {
   STAGES, STAGE_LABEL, RESULT_STAGES, GROWTH, DEFAULT_INCUBATION,
   cultureStage, stageIndex, cleanOrganism, historyEntry, clip,
@@ -29,7 +30,7 @@ function can(req) {
 const sampleInclude = [
   {
     model: BillItem,
-    attributes: ['id', 'status', 'testId'],
+    attributes: ['id', 'status', 'testId', 'outsourceLabId', 'outsourceReportId'],
     include: [
       { model: TestMaster, attributes: ['id', 'testCode', 'testName', 'category', 'sampleType'] },
       {
@@ -45,7 +46,8 @@ const sampleInclude = [
   { model: Report, attributes: ['id', 'status', 'releasedAt', 'revokedAt', 'revokedReason'] },
 ];
 
-const live = (s) => s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED';
+// Not cancelled, and not sent to an outside lab.
+const live = (s) => s.status !== 'CANCELLED' && s.BillItem?.status !== 'CANCELLED' && !isSentOut(s.BillItem);
 
 /** Where a culture sample is: its culture step ('RECEIVING' until it is ready for Microbiology). */
 function stageFor(s, needReceive) {

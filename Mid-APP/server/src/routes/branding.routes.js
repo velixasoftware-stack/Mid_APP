@@ -4,6 +4,7 @@ const { authenticate } = require('../middleware/auth.middleware');
 const { requireScreen, requireClientAdmin } = require('../middleware/role.middleware');
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
 const ctrl = require('../controllers/clientBranding.controller');
+const outsourceCtrl = require('../controllers/outsource.controller');
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
@@ -20,5 +21,9 @@ router.put('/accreditation-logos/:id', upload.single('image'), ctrl.updateAccred
 router.get('/doctors', ctrl.listDoctorUsers);
 router.put('/doctors/:userId', ctrl.setDoctorDesignation);
 router.post('/doctors/:userId/signature', upload.single('signature'), ctrl.uploadDoctorSignature);
+// Outside labs this lab sends tests to, each with its own letterhead.
+router.get('/outsource-labs', outsourceCtrl.listLabs);
+router.post('/outsource-labs', upload.single('letterhead'), outsourceCtrl.createLab);
+router.put('/outsource-labs/:id', upload.single('letterhead'), outsourceCtrl.updateLab);
 
 module.exports = router;

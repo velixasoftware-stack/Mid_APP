@@ -113,7 +113,7 @@ function NewBooking({ onBooked }) {
   );
 }
 
-const STAGE_CLASS = { 'Report Ready': 'RELEASED', 'Sample Pending': 'PENDING_COLLECTION', 'In Process': 'RECEIVED', Cancelled: 'CANCELLED' };
+const STAGE_CLASS = { 'Report Ready': 'RELEASED', 'Report at Lab': 'RELEASED', 'Sample Pending': 'PENDING_COLLECTION', 'In Process': 'RECEIVED', Cancelled: 'CANCELLED' };
 
 /** My Bills & Reports: this payor's bills, with the released reports to print. */
 function MyBills({ highlight }) {

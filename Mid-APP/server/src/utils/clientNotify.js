@@ -264,8 +264,9 @@ async function queueReportReadyIfComplete(billId) {
   if (!ev || !(ev.whatsapp || ev.sms || ev.email)) return;
   if (reportReadyPending.has(billId)) return; // already gathered into a message about to go
   if (ev.sendOn !== 'EACH') {
-    const samples = await Sample.findAll({ attributes: ['status'], include: [{ model: BillItem, attributes: ['status'], where: { billId } }] });
-    const active = samples.filter((s) => s.BillItem?.status !== 'CANCELLED');
+    const samples = await Sample.findAll({ attributes: ['status'], include: [{ model: BillItem, attributes: ['status', 'outsourceLabId', 'outsourceReportId'], where: { billId } }] });
+    // Tests sent to an outside lab aren't on this report, so it doesn't wait for them.
+    const active = samples.filter((s) => s.BillItem?.status !== 'CANCELLED' && !s.BillItem?.outsourceLabId && !s.BillItem?.outsourceReportId);
     if (!(active.length > 0 && active.every((s) => s.status === 'RELEASED'))) return;
     // Already sent in the last few minutes (e.g. a second release request) - don't repeat it.
     const recent = await NotificationLog.count({

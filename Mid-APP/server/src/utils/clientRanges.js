@@ -9,7 +9,7 @@
 // never customised keeps following Chief Admin's ranges automatically.
 // "Reset" (resetClientRanges) drops the copy and goes back to Chief Admin's.
 const { Op } = require('sequelize');
-const { ParameterNormalRange, ClientParameterOverride, ClientParameterLabel } = require('../models');
+const { ParameterNormalRange, ClientParameterOverride, ClientParameterLabel, ClientParameterSuggestion } = require('../models');
 
 const TEXT_KEYS = ['normalRangeText', 'normalRangeTextMale', 'normalRangeTextFemale'];
 const LABEL_KEYS = ['parameterName', 'unit', 'method'];
@@ -39,7 +39,14 @@ async function applyClientRanges(params, clientId, options = {}) {
     : [];
   const labelByParam = new Map(labels.map((l) => [l.parameterId, l]));
 
+  // The results this clinic picks from at result entry (universal or own parameter).
+  const suggested = clientId
+    ? await ClientParameterSuggestion.findAll({ where: { clientId, parameterId: ids }, transaction: options.transaction })
+    : [];
+  const suggestionsByParam = new Map(suggested.map((r) => [r.parameterId, r.suggestions]));
+
   for (const p of list) {
+    p.suggestions = suggestionsByParam.get(p.id) || [];
     const label = p.clientId == null ? labelByParam.get(p.id) : null;
     if (label) {
       // Chief Admin's values kept alongside, so the screen can offer "use Chief Admin's".

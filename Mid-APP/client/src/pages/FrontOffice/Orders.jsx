@@ -6,6 +6,8 @@ import { Icon } from '../../components/Icons';
 import { StatusLegend, TestStatusSummary, TestStatusDetail } from '../../components/TestStatus';
 import { doctorLabel, patientLabel } from '../../utils/format';
 import AuditTrail from '../../components/AuditTrail';
+import SendOutDialog from '../../components/SendOutDialog';
+import { OUTSOURCE_STATUS } from '../../utils/outsourceReport';
 
 const REFUND_MODES = ['Cash', 'Card', 'UPI', 'Insurance'];
 
@@ -56,6 +58,10 @@ export default function Orders() {
   const [discountError, setDiscountError] = useState('');
   const [discountSaving, setDiscountSaving] = useState(false);
 
+  // Send Out: tests whose samples go to an outside lab (when Chief Admin allows it).
+  const [outsourceLabs, setOutsourceLabs] = useState([]);
+  const [outsourceBillId, setOutsourceBillId] = useState(null);
+  const outsourceBill = bills.find((b) => b.id === outsourceBillId);
   async function load() {
     const { data } = await api.get('/billing/bills');
     setBills(data);
@@ -69,6 +75,9 @@ export default function Orders() {
       postDiscountAllowedDays: String(data.postDiscountAllowedDays ?? 0),
       defaultGstPercent: String(data.defaultGstPercent ?? 0),
     });
+    if (data.allowOutsourceReports) {
+      api.get('/billing/outsource-labs').then((r) => setOutsourceLabs(r.data)).catch(() => setOutsourceLabs([]));
+    }
   }
   useEffect(() => { load(); loadSettings(); }, []);
 
@@ -235,6 +244,9 @@ export default function Orders() {
       </div>
       <StatusLegend showReceived={!!settings?.requireBarcodeReceive} />
       {auditBillId && <AuditTrail billId={auditBillId} onClose={() => setAuditBillId(null)} />}
+      {outsourceBill && (
+        <SendOutDialog key={outsourceBill.id} bill={outsourceBill} labs={outsourceLabs} reload={load} onClose={() => setOutsourceBillId(null)} />
+      )}
       <table className="orders-table">
         <thead>
           <tr>
@@ -252,6 +264,14 @@ export default function Orders() {
                   <div className="cell-main">{b.billNo}</div>
                   <div className="cell-sub">{b.walkInDate}{auth?.client?.multiLocation && b.location ? ` · ${b.location}` : ''}</div>
                   {b.bookedByPayor && <div className="cell-sub"><span className="badge RECEIVED" title={`Booked by the payor on the Payor Portal${b.payor ? `: ${b.payor}` : ''}`}>Payor booking</span></div>}
+                  {b.outsource && (
+                    <div className="cell-sub" title={OUTSOURCE_STATUS[b.outsource.status]?.label}>
+                      <span className={`badge ${OUTSOURCE_STATUS[b.outsource.status]?.badge || ''}`}>
+                        {b.outsource.status === 'COMPLETED' ? 'Completed' : b.outsource.status === 'REPORT_UPLOADED' ? 'Report uploaded' : 'Sent out'}
+                      </span>{' '}{b.outsource.labName}
+                      {b.outsource.count < b.tests.filter((t) => t.itemStatus !== 'CANCELLED').length ? ` · ${b.outsource.count} test${b.outsource.count === 1 ? '' : 's'}` : ''}
+                    </div>
+                  )}
                 </td>
                 <td>
                   <div className="cell-main">{patientLabel(b.patient)}</div>
@@ -278,6 +298,11 @@ export default function Orders() {
                   <button className="icon-btn" title="Print Report" aria-label="Print Report" disabled={!anyReleased} onClick={() => navigate(`/app/report/${b.id}`)}>
                     <Icon name="reports" size={15} />
                   </button>
+                  {settings?.allowOutsourceReports && (
+                    <button className="icon-btn" title="Send Out / Upload Report" aria-label="Send Out / Upload Report" onClick={() => setOutsourceBillId(b.id)}>
+                      <Icon name="upload" size={15} />
+                    </button>
+                  )}
                   {settings?.allowBillCancellationRefund && can('order-refund') && (
                     <button className="icon-btn" title="Cancel / Refund" aria-label="Cancel / Refund" onClick={() => openRefundModal(b)}>
                       <Icon name="refund" size={15} />

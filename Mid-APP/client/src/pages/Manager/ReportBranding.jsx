@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import AccreditationLogos from './AccreditationLogos';
+import OutsourceLabs from './OutsourceLabs';
 import { analyzeLetterhead, DEFAULT_LETTERHEAD_TOP_MM, DEFAULT_LETTERHEAD_BOTTOM_MM } from '../../utils/letterhead';
 
 export default function ReportBranding() {
@@ -203,6 +204,8 @@ export default function ReportBranding() {
     </div>
 
     <AccreditationLogos />
+
+    <OutsourceLabs />
 
     <div className="card">
       <h3>Doctor Signature</h3>

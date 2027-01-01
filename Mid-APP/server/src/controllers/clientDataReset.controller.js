@@ -25,6 +25,7 @@ const AREAS = [
     exports: {
       bill: 'SELECT * FROM bill WHERE "clientId" = :c',
       bill_item: 'SELECT bi.* FROM bill_item bi JOIN bill b ON b.id = bi."billId" WHERE b."clientId" = :c',
+      outsource_report: 'SELECT * FROM outsource_report WHERE "clientId" = :c',
       bill_discount: 'SELECT x.* FROM bill_discount x JOIN bill b ON b.id = x."billId" WHERE b."clientId" = :c',
       due_payment: 'SELECT x.* FROM due_payment x JOIN bill b ON b.id = x."billId" WHERE b."clientId" = :c',
       refund: 'SELECT x.* FROM refund x JOIN bill b ON b.id = x."billId" WHERE b."clientId" = :c',
@@ -58,18 +59,21 @@ const AREAS = [
       'Test prices': 'SELECT count(*) FROM client_test_price WHERE "clientId" = :c',
       'Location prices': 'SELECT count(*) FROM client_location_test_price p JOIN client_location l ON l.id = p."locationId" WHERE l."clientId" = :c',
       'Short names': 'SELECT count(*) FROM client_test_short_name WHERE "clientId" = :c',
+      'Report sub headings': 'SELECT count(*) FROM client_test_sub_heading WHERE "clientId" = :c',
       Specimens: 'SELECT count(*) FROM client_test_specimen WHERE "clientId" = :c',
     },
     exports: {
       client_test_price: 'SELECT * FROM client_test_price WHERE "clientId" = :c',
       client_location_test_price: 'SELECT p.* FROM client_location_test_price p JOIN client_location l ON l.id = p."locationId" WHERE l."clientId" = :c',
       client_test_short_name: 'SELECT * FROM client_test_short_name WHERE "clientId" = :c',
+      client_test_sub_heading: 'SELECT * FROM client_test_sub_heading WHERE "clientId" = :c',
       client_test_specimen: 'SELECT * FROM client_test_specimen WHERE "clientId" = :c',
     },
     deletes: [
       'DELETE FROM client_test_price WHERE "clientId" = :c',
       'DELETE FROM client_location_test_price p USING client_location l WHERE l.id = p."locationId" AND l."clientId" = :c',
       'DELETE FROM client_test_short_name WHERE "clientId" = :c',
+      'DELETE FROM client_test_sub_heading WHERE "clientId" = :c',
       'DELETE FROM client_test_specimen WHERE "clientId" = :c',
     ],
   },
@@ -119,6 +123,7 @@ const AREAS = [
       'Own parameters': 'SELECT count(*) FROM parameter_master WHERE "clientId" = :c',
       'Trend settings': 'SELECT count(*) FROM client_parameter_trend WHERE "clientId" = :c',
       'Removed universal parameters': 'SELECT count(*) FROM client_hidden_parameter WHERE "clientId" = :c',
+      'Result suggestions': 'SELECT count(*) FROM client_parameter_suggestion WHERE "clientId" = :c',
       'Own names/units': 'SELECT count(*) FROM client_parameter_label WHERE "clientId" = :c',
     },
     exports: {
@@ -127,12 +132,14 @@ const AREAS = [
       parameter_master: 'SELECT * FROM parameter_master WHERE "clientId" = :c',
       client_parameter_trend: 'SELECT * FROM client_parameter_trend WHERE "clientId" = :c',
       client_hidden_parameter: 'SELECT * FROM client_hidden_parameter WHERE "clientId" = :c',
+      client_parameter_suggestion: 'SELECT * FROM client_parameter_suggestion WHERE "clientId" = :c',
       client_parameter_label: 'SELECT * FROM client_parameter_label WHERE "clientId" = :c',
     },
     deletes: [
       'DELETE FROM client_parameter_override WHERE "clientId" = :c',
       'DELETE FROM client_parameter_trend WHERE "clientId" = :c',
       'DELETE FROM client_hidden_parameter WHERE "clientId" = :c',
+      'DELETE FROM client_parameter_suggestion WHERE "clientId" = :c',
       'DELETE FROM client_parameter_label WHERE "clientId" = :c',
       'DELETE FROM parameter_normal_range WHERE "clientId" = :c',
       'DELETE FROM parameter_master WHERE "clientId" = :c', // + their own range rows and test links
@@ -166,6 +173,7 @@ const RANGED_BILLS_AREA = {
   exports: {
     bill: `SELECT * FROM bill WHERE id IN (${RANGE_BILLS})`,
     bill_item: `SELECT * FROM bill_item WHERE id IN (${RANGE_BILL_ITEMS})`,
+    outsource_report: `SELECT * FROM outsource_report WHERE "billId" IN (${RANGE_BILLS})`,
     bill_discount: `SELECT * FROM bill_discount WHERE "billId" IN (${RANGE_BILLS})`,
     due_payment: `SELECT * FROM due_payment WHERE "billId" IN (${RANGE_BILLS})`,
     refund: `SELECT * FROM refund WHERE "billId" IN (${RANGE_BILLS})`,

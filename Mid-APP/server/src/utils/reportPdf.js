@@ -331,7 +331,13 @@ async function buildReportPdf(report) {
       for (const p of rows) {
         const cells = [p.parameterName, String(p.value), rangeWithUnit(p), p.method || '—'];
         const h = Math.max(...cells.map((c, i) => textHeight(c, i === 1 && p.isAbnormal ? 'Helvetica-Bold' : 'Helvetica', i === 3 ? 8.5 : 9, cols[i].w - 8))) + 7;
-        if (ensure(h)) { testTitle(titleOf(t), true); tableHead(); }
+        // This lab's sub headings (e.g. "Differential Count") just above the row, on the same page as it.
+        const heads = (p.subHeadings || []).map((name) => [name, Math.max(16, textHeight(name, 'Helvetica-Bold', 9, tw - 10) + 6)]);
+        if (ensure(h + heads.reduce((sum, [, hh]) => sum + hh, 0))) { testTitle(titleOf(t), true); tableHead(); }
+        for (const [name, hh] of heads) {
+          doc.fillColor(DARK).font('Helvetica-Bold').fontSize(9).text(name, SIDE + 5, y + 4, { width: tw - 10, underline: true });
+          y += hh;
+        }
         cells.forEach((c, i) => {
           const abnormal = i === 1 && p.isAbnormal;
           doc.fillColor(abnormal ? '#a21caf' : (i === 3 ? '#475569' : DARK)).font(abnormal ? 'Helvetica-Bold' : 'Helvetica').fontSize(i === 3 ? 8.5 : 9)

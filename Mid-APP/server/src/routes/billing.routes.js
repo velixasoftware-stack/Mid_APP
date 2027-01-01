@@ -1,8 +1,13 @@
 const router = require('express').Router();
+const multer = require('multer');
 const { authenticate } = require('../middleware/auth.middleware');
 const { requireScreen, requireClientAdmin } = require('../middleware/role.middleware');
 const { requireActiveSubscription } = require('../middleware/subscription.middleware');
 const billingCtrl = require('../controllers/billing.controller');
+const outsourceCtrl = require('../controllers/outsource.controller');
+
+// The outside lab's report: checked for size again in the controller (10 MB).
+const reportUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 11 * 1024 * 1024 } });
 
 router.use(authenticate, requireActiveSubscription);
 
@@ -28,5 +33,10 @@ router.put('/bills/:billId/discount', requireScreen('billing', 'orders'), requir
 router.put('/bills/:billId/discounts/:discountId/cancel', requireScreen('billing', 'orders'), requireScreen('order-post-discount'), billingCtrl.cancelPostBillingDiscount);
 router.post('/bills/:billId/due-payments', requireScreen('billing', 'orders'), requireScreen('order-due-collection'), billingCtrl.recordDuePayment);
 router.post('/bills/:billId/share', requireScreen('billing', 'orders'), billingCtrl.shareBill);
+// Outsourced reports (when Chief Admin has turned them on for the client).
+router.get('/outsource-labs', requireScreen('billing', 'orders'), outsourceCtrl.listActiveLabs);
+router.put('/bills/:billId/outsource', requireScreen('billing', 'orders'), outsourceCtrl.setBillLab);
+router.post('/bills/:billId/outsource/report', requireScreen('billing', 'orders'), reportUpload.single('report'), outsourceCtrl.uploadReport);
+router.delete('/bills/:billId/outsource/reports/:reportId', requireScreen('billing', 'orders'), outsourceCtrl.deleteReport);
 
 module.exports = router;

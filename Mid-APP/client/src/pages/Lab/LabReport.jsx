@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { useParams, Link } from 'react-router-dom';
 import api from '../../api/client';
 import ShareButton from '../../components/ShareButton';
+import OutsourceReport from '../../components/OutsourceReport';
 import { ReportRemarks } from '../../components/Remarks';
 import { doctorLabel, patientLabel, formatDateDMY } from '../../utils/format';
 import Sparkline from '../../components/Sparkline';
@@ -520,18 +521,25 @@ function addTestUnits(units, t, testIdx, trendRows = []) {
       ),
     });
   }
-  numericParams.forEach((p) => units.push({
-    key: `t${testIdx}-r-${p.parameterName}`, kind: 'row', testIdx,
-    node: (
-      <tr>
-        <td>{p.parameterName}</td>
-        <td style={p.isAbnormal ? { color: '#a21caf', fontWeight: 700 } : undefined}>{p.value}</td>
-        {/* The printed Normal Range text when set (may be several lines), else low - high - with the unit after it. */}
-        <td className="report-ref-range">{rangeWithUnit(p)}</td>
-        <td className="report-param-method">{(p.method && p.method.trim()) || '—'}</td>
-      </tr>
-    ),
-  }));
+  numericParams.forEach((p) => {
+    // This lab's sub headings (e.g. "Differential Count") just above the row, never left at a page foot without it.
+    (p.subHeadings || []).forEach((name) => units.push({
+      key: `t${testIdx}-h-${name}`, kind: 'row', testIdx, keepWithNext: true,
+      node: <tr className="report-sub-heading"><td colSpan={4}>{name}</td></tr>,
+    }));
+    units.push({
+      key: `t${testIdx}-r-${p.parameterName}`, kind: 'row', testIdx,
+      node: (
+        <tr>
+          <td>{p.parameterName}</td>
+          <td style={p.isAbnormal ? { color: '#a21caf', fontWeight: 700 } : undefined}>{p.value}</td>
+          {/* The printed Normal Range text when set (may be several lines), else low - high - with the unit after it. */}
+          <td className="report-ref-range">{rangeWithUnit(p)}</td>
+          <td className="report-param-method">{(p.method && p.method.trim()) || '—'}</td>
+        </tr>
+      ),
+    });
+  });
   interpretationParams.forEach((p) => units.push({
     key: `t${testIdx}-i-${p.parameterName}`, kind: 'block', testIdx,
     node: (
@@ -676,7 +684,10 @@ function paginate(units, h) {
       // group's signature, the disclaimer - e.g. a one-row test at a group's
       // end) move with it, so the title must have room for them too - else
       // the title is left alone at the page foot and its rows go over.
-      for (let j = i + 2; units[j]?.keepWithPrevious; j += 1) need += h.units[units[j].key] || 0;
+      let k = i + 2;
+      // Sub headings above the first row: the row itself must fit too.
+      for (; units[k - 1]?.keepWithNext && units[k]?.testIdx === title.testIdx; k += 1) need += h.units[units[k].key] || 0;
+      for (let j = k; units[j]?.keepWithPrevious; j += 1) need += h.units[units[j].key] || 0;
     }
     return need;
   };
@@ -801,9 +812,10 @@ export default function LabReport({ publicToken, embedded } = {}) {
       .catch(() => setTrend(null));
   }, [billId, publicToken, provisional, provisionalIds]);
 
-  // QR code (printed bottom-left on every page) opening this report's public
-  // link - patient details and results, no login needed.
-  const reportLink = report?.reportToken ? `${window.location.origin}/r/${report.reportToken}` : '';
+  // QR code (in the patient details box on every page) opening this report's
+  // public link - patient details and results, no login needed. Only for
+  // clients Chief Admin enabled it for (Client.reportQrEnabled).
+  const reportLink = report?.showQr && report.reportToken ? `${window.location.origin}/r/${report.reportToken}` : '';
   useEffect(() => {
     if (!reportLink) return undefined;
     let alive = true;
@@ -814,7 +826,7 @@ export default function LabReport({ publicToken, embedded } = {}) {
   }, [reportLink]);
 
   // Older server responses have no groups - treat them as one unnamed group.
-  const units = useMemo(() => (report ? buildUnits({
+  const units = useMemo(() => (report && !report.outsource ? buildUnits({
     groups: report.groups || [{ name: null, tests: report.tests, doctor: report.doctor }],
     trend,
     includeTrend,
@@ -881,6 +893,8 @@ export default function LabReport({ publicToken, embedded } = {}) {
 
   if (error) return <div className="card"><p className="error-text">{error}</p></div>;
   if (!report) return <p>Loading…</p>;
+  // Everything reported by outside labs: their uploaded reports, on their letterheads.
+  if (report.outsource) return <OutsourceReport info={report.outsource} />;
 
   const { tests } = report;
   const releasedAt = tests.map((t) => t.releasedAt).filter(Boolean).sort().slice(-1)[0];
@@ -969,6 +983,9 @@ export default function LabReport({ publicToken, embedded } = {}) {
           <button onClick={() => window.print()}>Print Report</button>
         </div>
       </div>
+
+      {/* Some tests were sent to an outside lab - their own reports (staff only). */}
+      {report.outsourced && <OutsourceReport info={report.outsourced} beside />}
 
       {/* On screen: one continuous sheet - unless the letterhead is a full A4
           page. Its footer artwork would then land in the middle of a long

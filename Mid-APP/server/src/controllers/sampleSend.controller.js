@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const {
   sequelize, Sample, SampleBatch, BillItem, TestMaster, Bill, Patient, ClientLocation,
 } = require('../models');
+const { isSentOut } = require('../utils/sentOut');
 const { needsSend } = require('../utils/workflow');
 const { getCurrentActor } = require('../utils/auditContext');
 const { workLocationId } = require('../utils/location');
@@ -17,7 +18,7 @@ const { workLocationId } = require('../utils/location');
 
 const sampleInclude = [{
   model: BillItem,
-  attributes: ['id', 'status'],
+  attributes: ['id', 'status', 'outsourceLabId', 'outsourceReportId'],
   include: [
     { model: TestMaster, attributes: ['id', 'testName', 'category', 'sampleType'] },
     { model: Bill, attributes: ['id', 'billNo', 'createdAt'], include: [{ model: Patient, attributes: ['id', 'name', 'umr', 'age', 'ageUnit', 'gender'] }] },
@@ -75,7 +76,7 @@ async function pendingSend(req, res) {
     order: [['collectedAt', 'ASC'], ['id', 'ASC']],
   });
   const names = await locationNames(clientId);
-  return res.json(samples.filter((s) => needsSend(s) && s.BillItem?.status !== 'CANCELLED').map((s) => sampleRow(s, names)));
+  return res.json(samples.filter((s) => needsSend(s) && s.BillItem?.status !== 'CANCELLED' && !isSentOut(s.BillItem)).map((s) => sampleRow(s, names)));
 }
 
 /** The next free Send No for the lab: SS000001, SS000002 ... */
@@ -97,10 +98,10 @@ async function sendSamples(req, res) {
 
   const samples = await Sample.findAll({ where: { id: ids, clientId, ...(L ? { locationId: L } : {}) }, include: sampleInclude });
   if (samples.length !== ids.length) return res.status(400).json({ message: 'Some selected samples were not found at this location' });
-  const bad = samples.find((s) => !needsSend(s) || s.BillItem?.status === 'CANCELLED');
+  const bad = samples.find((s) => !needsSend(s) || s.BillItem?.status === 'CANCELLED' || isSentOut(s.BillItem));
   if (bad) {
     const what = `${bad.barcode || ''} ${bad.BillItem?.TestMaster?.testName || ''}`.trim();
-    const why = bad.sentAt ? 'already sent' : bad.status === 'PENDING_COLLECTION' ? 'not collected yet' : 'not waiting to be sent';
+    const why = isSentOut(bad.BillItem) ? 'sent to an outside lab (Orders > Send Out)' : bad.sentAt ? 'already sent' : bad.status === 'PENDING_COLLECTION' ? 'not collected yet' : 'not waiting to be sent';
     return res.status(400).json({ message: `${what}: ${why}` });
   }
 
